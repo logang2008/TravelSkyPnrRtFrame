@@ -22,6 +22,8 @@ curl -H "Content-Type: text/plain; charset=utf-8" --data-binary @rt.txt http://l
 
 状态码：400 文本为空，413 超过 50,000 字符，422 无法识别格式，501 指定的 GDS 尚未实现。
 
+手机号：`SSR CTCM` 优先，没有时取 `OSI CTCM`。
+
 ## Swagger
 
 启动后访问 `http://localhost:<端口>/swagger`。关闭：配置 `Swagger:Enabled=false`。

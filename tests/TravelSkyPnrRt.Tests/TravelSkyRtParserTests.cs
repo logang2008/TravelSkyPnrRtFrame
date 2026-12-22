@@ -279,8 +279,8 @@ public class TravelSkyRtParserTests
         var p = Assert.Single(pnr.Person);
         Assert.Equal(("张小明", PassengerType.Adult, "NI", "110101196205271234", "27MAY62", "M"),
             (p.Name, p.Type, p.IDType, p.IDNumber, p.Birthday, p.Gender));
-        // SSR CTCM 与 OSI CTCM 号码不同时，取靠后的一条
-        Assert.Equal("13800000002", p.Mobile);
+        // SSR CTCM 优先于靠后的 OSI CTCM
+        Assert.Equal("13800000001", p.Mobile);
 
         var price = Assert.Single(pnr.Price!);
         Assert.Equal((700m, 70m, 770m), (price.Fare!.Value, price.TaxTotal!.Value, price.Total!.Value));

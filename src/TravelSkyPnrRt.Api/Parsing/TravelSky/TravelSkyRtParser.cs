@@ -58,7 +58,6 @@ public sealed partial class TravelSkyRtParser : IPnrParser
                     break;
                 case BlockType.Ssr or BlockType.Osi:
                     ParseDocument(pnr, body);
-                    ParseMobile(pnr, body);
                     ParseTkne(pnr, body);
                     break;
                 case BlockType.Ticket:
@@ -73,6 +72,10 @@ public sealed partial class TravelSkyRtParser : IPnrParser
                     break;
             }
         }
+
+        // 手机号：先处理 OSI 再处理 SSR，使 SSR CTCM 覆盖 OSI CTCM
+        foreach (var block in blocks.Where(b => b.Type is BlockType.Ssr or BlockType.Osi).OrderBy(b => b.Type == BlockType.Ssr))
+            ParseMobile(pnr, block.Text);
 
         // 运价按乘客类型归类，放在乘客信息之后
         foreach (var block in blocks.Where(b => b.Type == BlockType.Price))
