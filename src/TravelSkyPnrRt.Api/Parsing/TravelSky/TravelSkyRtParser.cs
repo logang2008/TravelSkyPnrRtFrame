@@ -102,7 +102,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         || (text.StartsWith("SSR TKNE", StringComparison.Ordinal) && !LooseTicket().IsMatch(text))
         || (text.StartsWith("TN/", StringComparison.Ordinal) && !Tn().IsMatch(text))
         || (text.StartsWith("XN/", StringComparison.Ordinal) && !XnInfant().IsMatch(text))
-        || (text.Contains("CTCM", StringComparison.Ordinal) && !Mobile().IsMatch(text))
+        || (CtcmItem().IsMatch(text) && !Mobile().IsMatch(text))
         || OpenSegment().IsMatch(text);
 
     /// <summary>判断字段块类型。</summary>
@@ -566,6 +566,11 @@ public sealed partial class TravelSkyRtParser : IPnrParser
     [GeneratedRegex(@"\bCTCM(?:\s+[A-Z0-9]{2}\s+[A-Z]{2}\d)?[\s/]*(?<phone>\d{7,15})")]
     private static partial Regex Mobile();
 
+    // 手机号条目本身（"SSR CTCM ..."、"OSI 3U CTCM..."）；
+    // 系统提示语里提到的 CTCM（如 "SSR OTHS 1E MISSING SSR CTCM ..."）不算
+    [GeneratedRegex(@"^(?:SSR|OSI)(?: [A-Z0-9]{2})? ?CTCM")]
+    private static partial Regex CtcmItem();
+
     // 航段行尾的航司大编码，如 "-CA-M99999"
     [GeneratedRegex(@"-(?<airline>[A-Z0-9]{2})-(?<code>[A-Z0-9]{5,6})\b")]
     private static partial Regex InlineAirlinePnr();
@@ -577,7 +582,8 @@ public sealed partial class TravelSkyRtParser : IPnrParser
     // "E" 之后依次为出发、到达航站楼，如 "T2T3"、"--T2"、"T11"、"1 T1"
     //   gap 是 E 后的空格：固定列宽下空格很多且只有一个值时，该值是到达航站楼
     //   dep/arr 可为 --（无）、字母+数字（T1、N1、S1）、单个数字或单个字母
-    [GeneratedRegex(@"(?:^|\s)E(?<gap>\s+)(?<raw>(?<dep>--|[A-Z]\d|\d|[A-Z](?=\s|$))\s*(?<arr>--|[A-Z]\d|\d|[A-Z](?=\s|$))?)")]
+    //   E 前可能粘着餐食等代码（黑屏固定列宽），如 "SEAME  3 1"
+    [GeneratedRegex(@"(?:^|\s)[A-Z]{0,4}E(?<gap>\s+)(?<raw>(?<dep>--|[A-Z]\d|\d|[A-Z](?=\s|$))\s*(?<arr>--|[A-Z]\d|\d|[A-Z](?=\s|$))?)")]
     private static partial Regex Terminals();
 
     // 电子票号项，如 "SSR TKNE CZ HK1 CANSHA 3571 Q24DEC 7840000000000/1/P1"

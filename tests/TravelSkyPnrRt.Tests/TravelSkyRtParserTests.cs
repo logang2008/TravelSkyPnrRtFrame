@@ -290,6 +290,85 @@ public class TravelSkyRtParserTests
         Assert.Empty(pnr.Warnings);
     }
 
+    // 真实样本（已脱敏）：同一 PNR 的黑屏（固定列宽、硬折行）与白屏复制结果
+    private const string BlackScreen =
+        " 1.ZHANG/SAN 2.LI/SI HXYZ12                                                     \n" +
+        " 3.  MU707  S   MO13OCT  PVGCPH HK2   1355 1900          E T1T2                 \n" +
+        " 4.  SK687  U   FR17OCT  CPHMXP HK2   1710 1915      SEAME  3 1                 \n" +
+        " 5.  MU244  S   FR17OCT  MXPPVG HK2   2155 1520+1        E                      \n" +
+        " 6.SHA/T SHA/T 4000000000/SHANGHAI EXAMPLE AVIATION TRAVEL AGENCY CO.,LTD/      \n" +
+        "    /ZHANGSAN                                                                   \n" +
+        " 7.T                                                                            \n" +
+        " 8.SSR OTHS 1E MISSING SSR CTCM MOBILE OR SSR CTCE EMAIL OR SSR CTCR            \n" +
+        "     NON-CONSENT FOR SK                                                         \n" +
+        " 9.SSR OTHS 1E KK2 MU0244SMXPPVG17OCT25 MXPPVG MXPPVG                           \n" +
+        "10.SSR OTHS 1E KK2 MU0707SPVGCPH13OCT25 PVGCPH PVGCPH                           \n" +
+        "11.SSR OTHS 1E SK 687 17OCT OPERATED BY SAS CONNECT PLS ADD PAX MOBILE CTC FOR  \n" +
+        "    IRREG COMMUNICATION                                                         \n" +
+        "12.SSR CKIN SK HK2 CPHMXP 687 U17OCT BRND/ES                                    \n" +
+        "13.SSR CKIN SK HK2 CPHMXP 687 U17OCT FABS/S15CP1SA                              \n" +
+        "14.SSR ADTK 1E TO SK BY 17SEP 2359 SHA TIME ZONE OTHERWISE WILL BE XLD          \n" +
+        "15.SSR ADTK 1E BY SHA19SEP25/1049 OR CXL MU707 S13OCT         \n";
+
+    private const string WhiteScreen = """
+        1.ZHANG/SAN 2.LI/SI HXYZ12 
+        3.MU707 S MO13OCT PVGCPH HK2 1355 1900 E T1 T2 
+        4.SK687 U FR17OCT CPHMXP HK2 1710 1915 E 3 1 
+        5.MU244 S FR17OCT MXPPVG HK2 2155 1520+1 
+        6.SHA/T SHA/T 4000000000/SHANGHAI EXAMPLE AVIATION TRAVEL AGENCY CO.,LTD/ZHANGSAN 
+        7.T 
+        8.SSR OTHS 1E MISSING SSR CTCM MOBILE OR SSR CTCE EMAIL OR SSR CTCR NON-CONSENT FOR SK 
+        9.SSR OTHS 1E KK2 MU0244SMXPPVG17OCT25 MXPPVG MXPPVG 
+        10.SSR OTHS 1E KK2 MU0707SPVGCPH13OCT25 PVGCPH PVGCPH 
+        11.SSR OTHS 1E SK 687 17OCT OPERATED BY SAS CONNECT PLS ADD PAX MOBILE CTC FOR IRREG COMMUNICATION 
+        12.SSR CKIN SK HK2 CPHMXP 687 U17OCT BRND/ES 
+        13.SSR CKIN SK HK2 CPHMXP 687 U17OCT FABS/S15CP1SA 
+        14.SSR ADTK 1E TO SK BY 17SEP 2359 SHA TIME ZONE OTHERWISE WILL BE XLD 
+        15.SSR ADTK 1E BY SHA19SEP25/1049 OR CXL MU707 S13OCT 
+        16.SSR TKNE MU HK1 PVGCPH 707 S13OCT 7810000000002/1/P2 
+        17.SSR TKNE MU HK1 PVGCPH 707 S13OCT 7810000000001/1/P1 
+        18.SSR TKNE SK HK1 CPHMXP 687 U17OCT 7810000000002/2/P2 
+        19.SSR TKNE SK HK1 CPHMXP 687 U17OCT 7810000000001/2/P1 
+        20.SSR TKNE MU HK1 MXPPVG 244 S17OCT 7810000000002/3/P2 
+        21.SSR TKNE MU HK1 MXPPVG 244 S17OCT 7810000000001/3/P1 
+        22.SSR DOCS MU HK1 P/CN/EP0000000/CN/01JAN80/F/05JAN35/LI/SI/P2 
+        23.SSR DOCS SK HK1      
+        """;
+
+    [Theory]
+    [InlineData(BlackScreen)]
+    [InlineData(WhiteScreen)]
+    public void ParsesBlackAndWhiteScreenItinerary(string text)
+    {
+        var pnr = Parser.Parse(text, new DateOnly(2026, 12, 22));
+
+        Assert.Equal("HXYZ12", pnr.Code);
+        Assert.Equal(["ZHANG/SAN", "LI/SI"], pnr.Person.Select(p => p.Name));
+        Assert.Equal(
+            [
+                ("MU707", "PVG", "CPH", new DateTime(2025, 10, 13), "1355", "1900", "T1", "T2"),
+                ("SK687", "CPH", "MXP", new DateTime(2025, 10, 17), "1710", "1915", "T3", "T1"),
+                ("MU244", "MXP", "PVG", new DateTime(2025, 10, 17), "2155", "1520", null, null),
+            ],
+            pnr.Journey.Select(j => (j.FlightNumber, j.DepartCode!, j.ArrCode!, j.DepartDate!.Value,
+                j.DepartTime!, j.ArrTime!, j.DepartTerminal, j.ArrTerminal)));
+        Assert.Equal(new DateTime(2025, 10, 18), pnr.Journey[2].ArrDate);
+        // "MISSING SSR CTCM" 是系统提示语，不应告警
+        Assert.DoesNotContain(pnr.Warnings, w => w.Contains("CTCM"));
+    }
+
+    [Fact]
+    public void ParsesWhiteScreenTicketsAndDocuments()
+    {
+        var pnr = Parser.Parse(WhiteScreen, new DateOnly(2026, 12, 22));
+
+        Assert.Equal([("7810000000002", 2, 3), ("7810000000001", 1, 3)],
+            pnr.TicketNumber!.Select(t => (t.Number, t.PersonRPH!.Value, t.Segments.Count)));
+        Assert.Equal("EP0000000", pnr.Person[1].IDNumber);
+        // 末尾被截断的 DOCS 需提示
+        Assert.Equal("未能解析: SSR DOCS SK HK1", Assert.Single(pnr.Warnings));
+    }
+
     [Fact]
     public void GroupHeaderIsNotAPassenger()
     {
