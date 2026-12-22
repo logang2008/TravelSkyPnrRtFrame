@@ -21,6 +21,8 @@ public sealed class PnrInfo
     /// <summary>航空公司大编码。</summary>
     public List<AirlinePnr> AirlineCodes { get; } = [];
     public string? OfficeNumber { get; set; }
+    /// <summary>是否 UATP 卡支付。</summary>
+    public bool IsUATP { get; set; }
     public List<Journey> Journey { get; } = [];
     public List<Person> Person { get; } = [];
     public List<Price>? Price { get; set; }

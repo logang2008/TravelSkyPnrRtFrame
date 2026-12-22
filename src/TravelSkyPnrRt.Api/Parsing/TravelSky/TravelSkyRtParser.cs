@@ -39,7 +39,12 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         pnr.Blocks.AddRange(blocks);
 
         // 婴儿需先建立，后续证件、票号、运价才能关联到
-        foreach (var block in blocks) ParseInfant(pnr, block.Text);
+        foreach (var block in blocks)
+        {
+            ParseInfant(pnr, block.Text);
+            ParseChild(pnr, block.Text);
+        }
+        pnr.IsUATP = blocks.Any(b => Uatp().IsMatch(b.Text));
 
         foreach (var (no, type, body) in blocks)
         {
@@ -90,7 +95,8 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         || (text.StartsWith("SSR TKNE", StringComparison.Ordinal) && !LooseTicket().IsMatch(text))
         || (text.StartsWith("TN/", StringComparison.Ordinal) && !Tn().IsMatch(text))
         || (text.StartsWith("XN/", StringComparison.Ordinal) && !XnInfant().IsMatch(text))
-        || (text.Contains("CTCM", StringComparison.Ordinal) && !Mobile().IsMatch(text));
+        || (text.Contains("CTCM", StringComparison.Ordinal) && !Mobile().IsMatch(text))
+        || OpenSegment().IsMatch(text);
 
     private static BlockType Classify(string text) => text switch
     {
@@ -127,6 +133,11 @@ public sealed partial class TravelSkyRtParser : IPnrParser
             var end = i + 1 < markers.Count ? markers[i + 1].Index : region.Length;
             var name = region[start..end].Trim();
             if (name.Length == 0) continue;
+            if (markers[i].Groups[1].Value == "0")
+            {
+                pnr.Warnings.Add($"团队记录，团队名称不作为乘客: {name}");
+                continue;
+            }
 
             var person = new Person { RPH = int.Parse(markers[i].Groups[1].Value), Type = PassengerType.Adult };
             if (ChildSuffix().Match(name) is { Success: true } child)
@@ -161,6 +172,17 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         });
     }
 
+    private static void ParseChild(PnrInfo pnr, string body)
+    {
+        var match = SsrChild().Match(body);
+        if (!match.Success) return;
+
+        var person = FindPassenger(pnr, match.Groups["p"], infant: false);
+        if (person is null) return;
+        person.Type = PassengerType.Child;
+        person.Birthday ??= match.Groups["birth"].Value;
+    }
+
     private static void ParseDocument(PnrInfo pnr, string body)
     {
         if (Foid().Match(body) is { Success: true } foid)
@@ -177,16 +199,22 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         var docs = Docs().Match(body);
         if (!docs.Success) return;
 
-        // 类型/签发国/号码/国籍/生日/性别/有效期/姓/名[/中间名][/H]/Pn
-        var parts = docs.Groups["doc"].Value.Split('/').Select(s => s.Trim()).ToArray();
-        if (parts.Length < 7)
+        // 类型/签发国/号码/国籍/生日/性别/有效期/姓/名[/中间名][/H]/Pn，后部字段可能缺失
+        var parts = docs.Groups["doc"].Value.Split('/').Select(s => s.Trim()).ToList();
+        var reference = PassengerRef().Match(body).Groups["p"];
+        if (reference.Success) parts.RemoveAt(parts.Count - 1);
+        if (parts.Count < 3)
         {
             pnr.Warnings.Add($"DOCS 信息不完整: {body}");
             return;
         }
+        if (parts.Count < 7)
+        {
+            pnr.Warnings.Add($"DOCS 信息不完整，仅解析部分字段: {body}");
+            parts.AddRange(Enumerable.Repeat("", 7 - parts.Count));
+        }
 
         var isInfant = parts[5] is "MI" or "FI";
-        var reference = PassengerRef().Match(body).Groups["p"];
         var target = FindPassenger(pnr, reference, isInfant);
         if (target is null && isInfant && reference.Success)
         {
@@ -194,7 +222,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
             {
                 RPH = int.Parse(reference.Value.Split('/')[0]),
                 Type = PassengerType.Infant,
-                Name = parts.Length > 8 ? $"{parts[7]}/{parts[8]}" : "",
+                Name = parts.Count > 8 ? $"{parts[7]}/{parts[8]}" : "",
             };
             pnr.Person.Add(target);
         }
@@ -208,7 +236,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         target.IDIssue = NullIfEmpty(parts[1]);
         target.IDNumber = NullIfEmpty(parts[2]);
         target.Nationality = NullIfEmpty(parts[3]);
-        target.Birthday = NullIfEmpty(parts[4]);
+        target.Birthday = NullIfEmpty(parts[4]) ?? target.Birthday;
         target.Gender = parts[5].Length > 0 ? parts[5][..1] : target.Gender;
         target.Expired = NullIfEmpty(parts[6]);
     }
@@ -228,9 +256,16 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         var match = Mobile().Match(body);
         if (!match.Success) return;
 
-        var person = FindPassenger(pnr, PassengerRef().Match(body).Groups["p"], infant: false);
-        if (person is null) pnr.Warnings.Add($"手机号无法关联乘客: {body}");
-        else person.Mobile = match.Groups["phone"].Value;
+        // 一个号码可挂多位乘客："/P1/P2"
+        var reference = PassengerRef().Match(body).Groups["p"];
+        var people = reference.Success
+            ? reference.Value.Split('/').Select(r => int.Parse(r.TrimStart('P')))
+                .Select(rph => pnr.Person.FirstOrDefault(p => p.RPH == rph && p.Type != PassengerType.Infant))
+                .OfType<Person>().ToList()
+            : FindPassenger(pnr, reference, infant: false) is { } only ? [only] : [];
+
+        if (people.Count == 0) pnr.Warnings.Add($"手机号无法关联乘客: {body}");
+        foreach (var person in people) person.Mobile = match.Groups["phone"].Value;
     }
 
     /// <summary>按 /Pn 查找乘客；没有 /Pn 且只有一位符合条件时归给他。</summary>
@@ -299,9 +334,12 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         if (!t.Success) t = BareTerminals().Match(tail);
         if (t.Success)
         {
+            var (dep, arr) = (t.Groups["dep"].Value, t.Groups["arr"].Value);
+            // 固定列宽："E      N1" 表示出发航站楼为空
+            if (arr.Length == 0 && t.Groups["gap"].Length >= 3) (dep, arr) = ("", dep);
             journey.Terminal = t.Groups["raw"].Value.Trim();
-            journey.DepartTerminal = TerminalName(t.Groups["dep"].Value);
-            journey.ArrTerminal = TerminalName(t.Groups["arr"].Value);
+            journey.DepartTerminal = TerminalName(dep);
+            journey.ArrTerminal = TerminalName(arr);
         }
 
         pnr.Journey.Add(journey);
@@ -481,14 +519,23 @@ public sealed partial class TravelSkyRtParser : IPnrParser
     private static partial Regex RemarkPnr();
 
     // "E" 之后依次为出发、到达航站楼，如 "T2T3"、"--T2"、"T11"、"1 T1"
-    [GeneratedRegex(@"(?:^|\s)E\s+(?<raw>(?<dep>--|T\d|\d|[A-Z](?=\s|$))\s*(?<arr>--|T\d|\d|[A-Z](?=\s|$))?)")]
+    [GeneratedRegex(@"(?:^|\s)E(?<gap>\s+)(?<raw>(?<dep>--|[A-Z]\d|\d|[A-Z](?=\s|$))\s*(?<arr>--|[A-Z]\d|\d|[A-Z](?=\s|$))?)")]
     private static partial Regex Terminals();
 
     [GeneratedRegex(@"^SSR TKNE\s+(?<airline>[A-Z0-9]{2})\s+[A-Z]{2}\d+\s+(?<route>[A-Z]{6})\s+(?<flight>\d{1,4}[A-Z]?)\s+[A-Z]\d{2}[A-Z]{3}\s+(?<inf>INF\s*)?(?<number>\d{3}-?\d{10})(?:/\d)?(?:/P(?<p>\d{1,3}))?")]
     private static partial Regex Tkne();
 
-    [GeneratedRegex(@"^TN/(?<inf>IN/)?(?<number>\d{3}-?\d{10})(?:-\d{2})?(?:/P(?<p>\d{1,3}))?")]
+    [GeneratedRegex(@"^TN/(?<inf>IN/)?(?<number>\d{3}-?\d{10})(?:[-/]\d{2})?(?:/P(?<p>\d{1,3}))?")]
     private static partial Regex Tn();
+
+    [GeneratedRegex(@"^\*?[A-Z0-9]{2}OPEN\b")]
+    private static partial Regex OpenSegment();
+
+    [GeneratedRegex(@"^SSR CHLD\s.*?(?<birth>\d{2}[A-Z]{3}\d{2})(?:/P(?<p>\d{1,3}))?")]
+    private static partial Regex SsrChild();
+
+    [GeneratedRegex(@"^(?:RMK\s+TP|FP/CC/TP)[0-9X]+")]
+    private static partial Regex Uatp();
 
     [GeneratedRegex(@"^(?:(?<kind>[FSRXA])(?<currency>[A-Z]{3})\s*(?<value>\d{1,12}(?:\.\d{1,4})?)|(?<kind>T)(?<currency>[A-Z]{3})\s*(?<value>\d{1,12}(?:\.\d{1,4})?)(?<code>[A-Z0-9]{2}))$")]
     private static partial Regex Amount();

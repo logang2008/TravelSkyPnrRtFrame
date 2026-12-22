@@ -21,7 +21,15 @@ public static partial class RtTextSplitter
     [GeneratedRegex(@"(?<=\s)(?=\d{1,3}\.\s*(?:(?:SSR|OSI|RMK) |(?:TL|FN|FC|FP|TN|XN)/|ARNK\b|\*?(?=\d?[A-Z])[A-Z0-9]{2}\s?\d{3,4}[A-Z]?\s+[A-Z]\d?\s))")]
     private static partial Regex EmbeddedItem();
 
-    [GeneratedRegex(@"[\x00-\x08\x0B-\x1F\u3000\u00A0\t]")]
+    // 翻页符：行尾独立的 +/-，或紧跟在乘客序号后的 +/-
+    [GeneratedRegex(@"(?:\s+(?:[+-]|-{3,})|(?<=/P\d{1,2})[+-]+)$")]
+    private static partial Regex PageMarker();
+
+    // 终端控制序列残留（ESC b 或解码失败后的 U+FFFD b）
+    [GeneratedRegex(@"[\x1B\uFFFD]B", RegexOptions.IgnoreCase)]
+    private static partial Regex EscapeResidue();
+
+    [GeneratedRegex(@"[\x00-\x08\x0B-\x1F\uFFFD\u3000\u00A0\t]")]
     private static partial Regex Blank();
 
     public static List<RtItem> Split(string text)
@@ -32,28 +40,31 @@ public static partial class RtTextSplitter
         var no = 0;
         var lastNo = 0;
         var inNames = true;
+        var started = false;
 
         void Flush()
         {
-            if (no > 0) items.Add(new RtItem(no, buffer.ToString().Trim()));
+            if (started) items.Add(new RtItem(no, buffer.ToString().Trim()));
             buffer.Clear();
         }
 
         foreach (var rawLine in EmbeddedItem().Replace(text.ReplaceLineEndings("\n"), "\n").Split('\n'))
         {
-            var line = Blank().Replace(rawLine, " ").TrimEnd();
-            if (line.EndsWith(" +", StringComparison.Ordinal)) line = line[..^2].TrimEnd();
+            var line = PageMarker().Replace(Blank().Replace(EscapeResidue().Replace(rawLine, " "), " ").TrimEnd(), "").TrimEnd();
             if (line.Trim() is "" or "+" or "-") continue;
 
             var match = ItemStart().Match(line);
             var number = match.Success ? int.Parse(match.Groups["no"].Value) : 0;
-            // 序号必须递增；跳号较多时，仅接受可识别类型的条目
-            var isStart = match.Success && number > lastNo
-                && (number <= lastNo + 5 || TravelSkyRtParser.IsNonNameItem(line[match.Length..].Trim()));
+            // 序号必须递增；跳号较多时，仅接受可识别类型的条目。团队记录以 0. 开头
+            var isStart = match.Success
+                && ((number == 0 && !started)
+                    || (number > lastNo
+                        && (number <= lastNo + 5 || TravelSkyRtParser.IsNonNameItem(line[match.Length..].Trim()))));
 
             if (isStart)
             {
                 Flush();
+                started = true;
                 no = lastNo = number;
                 var body = line[match.Length..].Trim();
                 if (inNames && items.Count > 0 && TravelSkyRtParser.IsNonNameItem(body)) inNames = false;
@@ -63,16 +74,23 @@ public static partial class RtTextSplitter
             {
                 var next = line.TrimStart();
                 var glued = previousLine.Length >= ScreenWidth || previousLine.EndsWith('/') || next.StartsWith('/');
+                // 序号单独占一行，本行才是该条目的内容
+                if (started && buffer.Length == 0)
+                {
+                    if (TravelSkyRtParser.IsNonNameItem(next)) inNames = false;
+                }
                 // 序号丢失的条目：按内容识别
-                if (!glued && TravelSkyRtParser.IsNonNameItem(next))
+                else if (!glued && TravelSkyRtParser.IsNonNameItem(next))
                 {
                     Flush();
+                    started = true;
                     no++;
                     inNames = false;
                 }
-                else if (no == 0)
+                else if (!started)
                 {
                     if (!TravelSkyRtParser.IsUnnumberedName(next)) continue;
+                    started = true;
                     no = 1;
                 }
                 else if (!glued)

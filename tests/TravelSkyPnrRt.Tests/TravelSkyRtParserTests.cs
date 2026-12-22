@@ -192,6 +192,62 @@ public class TravelSkyRtParserTests
         Assert.Equal(("T2", "T2"), (j.DepartTerminal, j.ArrTerminal));
     }
 
+    // 以下场景取自 travelskypnr 与 MTTWebSite ASP 版的处理逻辑
+    [Fact]
+    public void HandlesCasesFromReferenceImplementations()
+    {
+        const string text = "**ELECTRONIC TICKET PNR** \n" +
+            " 1.张三 2.李小明 NT0ER3\n" +
+            " 3.\n" +
+            "   3U8948 N   MO14DEC  TNAKMG RR2   0050 1355+1          E      N1\n" +
+            " 4.  CAOPEN Y   KMGTNA\n" +
+            " 5.SSR CHLD CA HK1/01JAN20/P2\n" +
+            " 6.SSR DOCS CA HK1 P/CN/E12345678/P1\n" +
+            "-7.OSI 3U CTCM13800000000/P1/P2                          +\n" +
+            " 8.RMK  TP1876XXXXXXX8820 0123\u001bb\n" +
+            " 9.FN/A/FCNY640.00/SCNY0.00/RCNY640.00/BCNY50.00/C0.00/XCNY50.00/TCNY50.00CN/       TEXEMPTYQ/ACNY690.00\n" +
+            "10.TN/876-2090170000-01/P1-\n" +
+            "11.TN/876-2090170002/03/P2+\n" +
+            "12.BJS001";
+
+        var pnr = Parser.Parse(text, new DateOnly(2026, 12, 1));
+
+        Assert.Equal(("NT0ER3", "BJS001", true), (pnr.Code, pnr.OfficeNumber, pnr.IsUATP));
+        Assert.Equal([PassengerType.Adult, PassengerType.Child], pnr.Person.Select(p => p.Type));
+        Assert.Equal("01JAN20", pnr.Person[1].Birthday);
+        Assert.All(pnr.Person, p => Assert.Equal("13800000000", p.Mobile));
+        Assert.Equal("E12345678", pnr.Person[0].IDNumber);
+
+        var j = Assert.Single(pnr.Journey);
+        Assert.Equal((null, "N1"), (j.DepartTerminal, j.ArrTerminal));
+
+        Assert.Equal([("8762090170000", 1), ("8762090170002", 2)],
+            pnr.TicketNumber!.Select(t => (t.Number, t.PersonRPH!.Value)));
+        Assert.Equal(690m, Assert.Single(pnr.Price!).Total);
+        Assert.Collection(pnr.Warnings,
+            w => Assert.StartsWith("DOCS 信息不完整", w),
+            w => Assert.Contains("OPEN", w));
+    }
+
+    [Fact]
+    public void ParsesWrappedSegmentWithYearInDate()
+    {
+        var pnr = Parser.Parse("1.张三 HXYZ12\n2.  *CA1234\n   Y   MO10MAR25XIYPEK HK1   0800 1000          E T3 T1\n3.BJS001", new DateOnly(2026, 12, 1));
+
+        var j = Assert.Single(pnr.Journey);
+        Assert.Equal(("CA1234", "XIY", "PEK", new DateOnly(2025, 3, 10), "T3", "T1"),
+            (j.FlightNumber, j.DepartCode, j.ArrCode, DateOnly.FromDateTime(j.DepartDate!.Value), j.DepartTerminal, j.ArrTerminal));
+    }
+
+    [Fact]
+    public void GroupHeaderIsNotAPassenger()
+    {
+        var pnr = Parser.Parse("0.10TEAM/ABC NM1 HXYZ12\n1.张三 HXYZ12\n2.BJS001", new DateOnly(2026, 12, 1));
+
+        Assert.Equal("张三", Assert.Single(pnr.Person).Name);
+        Assert.Contains(pnr.Warnings, w => w.StartsWith("团队记录"));
+    }
+
     [Fact]
     public void RejoinsWrappedLinesAndPageMarkers()
     {
