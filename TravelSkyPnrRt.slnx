@@ -1,8 +1,4 @@
 <Solution>
-  <Folder Name="/src/">
-    <Project Path="src/TravelSkyPnrRt.Api/TravelSkyPnrRt.Api.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/TravelSkyPnrRt.Tests/TravelSkyPnrRt.Tests.csproj" />
-  </Folder>
+  <Project Path="TravelSkyPnrRt.Api/TravelSkyPnrRt.Api.csproj" />
+  <Project Path="TravelSkyPnrRt.Tests/TravelSkyPnrRt.Tests.csproj" />
 </Solution>

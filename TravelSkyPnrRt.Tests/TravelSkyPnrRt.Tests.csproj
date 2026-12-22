@@ -20,7 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\TravelSkyPnrRt.Api\TravelSkyPnrRt.Api.csproj" />
+    <ProjectReference Include="..\TravelSkyPnrRt.Api\TravelSkyPnrRt.Api.csproj" />
   </ItemGroup>
 
 </Project>

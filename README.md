@@ -5,7 +5,7 @@
 ## 运行
 
 ```bash
-dotnet run --project src/TravelSkyPnrRt.Api
+dotnet run --project TravelSkyPnrRt.Api
 dotnet test
 ```
 
