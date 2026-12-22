@@ -30,7 +30,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
     public PnrInfo Parse(string text, DateOnly referenceDate)
     {
         var pnr = new PnrInfo { Source = Source };
-        var normalized = Normalize(text);
+        var normalized = PatFares.Extract(Normalize(text), pnr);
         var items = RtTextSplitter.Split(normalized);
 
         // 第一个非姓名条目之前的都属于姓名区

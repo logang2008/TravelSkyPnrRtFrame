@@ -422,6 +422,38 @@ public class TravelSkyRtParserTests
         Assert.Equal("T1", Assert.Single(pnr.Journey).ArrTerminal);
     }
 
+    [Fact]
+    public void ParsesPatQuotesPastedWithRt()
+    {
+        const string text = """
+             1.张甲 HXYZ12
+             2.  FM9073 B   TH21JAN  SHAYNT HK1   0815 1005          E T2--
+             3.SZV173
+            >PAT:A
+            01 Y FARE:CNY1370.00 TAX:CNY50.00 YQ:TEXEMPTYQ TOTAL:1420.00
+            >SFC:01   SFN:01
+            02 B+B FARE:CNY990.00 TAX:CNY50.00 YQ:CNY 30.00
+              TOTAL:1070.00
+            SFC:02
+
+            >PAT:A*CH
+            01 YCH FARE:CNY690.00 TAX:TEXEMPTCN YQ:CNY10.00 TOTAL:700.00
+            """;
+
+        var pnr = Parser.Parse(text, new DateOnly(2016, 1, 10));
+
+        Assert.Equal(
+            [
+                (1, PassengerType.Adult, "Y", 1370m, 50m, 0m, 1420m),
+                (2, PassengerType.Adult, "B+B", 990m, 50m, 30m, 1070m),
+                (1, PassengerType.Child, "YCH", 690m, 0m, 10m, 700m),
+            ],
+            pnr.FareQuotes!.Select(q => (q.No, q.Type, q.FareBasis!, q.Fare!.Value, q.Tax!.Value, q.YQ!.Value, q.Total!.Value)));
+        Assert.Equal("SZV173", pnr.OfficeNumber);
+        Assert.Null(pnr.Price);
+        Assert.Empty(pnr.Warnings);
+    }
+
     // 版式参考 github.com/bastarder/Normal 的公开样例，个人信息均已替换
     [Fact]
     public void ParsesTicketedPnrWithBannerAndTwoDigitYear()

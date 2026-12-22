@@ -51,6 +51,7 @@ curl -H "Content-Type: text/plain; charset=utf-8" --data-binary @rt.txt http://l
 | `Person` | `RPH`、`Name`、`Type`（成人/儿童/婴儿）、`IDType`、`IDNumber`、`IDIssue`、`Nationality`、`Birthday`、`Gender`、`Expired`、`Mobile`（优先 SSR CTCM）、`TicketNumbers` |
 | `Price` | FN 项：票面价、实收价、代理费率、税费明细（CN 机建 / YQ 燃油）、总价；无则 `null` |
 | `TicketNumber` | 票号（多航段及 TKNE/TN 重复自动去重）、乘客序号、航段；无则 `null` |
+| `FareQuotes` | 与 RT 一起粘贴的 `PAT:A` 运价方案：序号、乘客类型（`*CH` 儿童 / `*IN` 婴儿）、运价基础、票面价、`Tax`、`YQ`、总价；方案互为备选；无则 `null` |
 | `Blocks` | 原文按序号切分的字段块（类型 + 原文） |
 | `Warnings` | 未能解析或关联的内容 |
 

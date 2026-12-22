@@ -85,6 +85,9 @@ public sealed class PnrInfo
     /// <summary>票价列表（成人、儿童、婴儿可能各一条）；原文没有运价时为 null。</summary>
     public List<Price>? Price { get; set; }
 
+    /// <summary>PAT:A 运价方案（互为备选，不是按乘客累计）；原文未附 PAT 结果时为 null。</summary>
+    public List<FareQuote>? FareQuotes { get; set; }
+
     /// <summary>票号列表，相同票号只保留一条；未出票时为 null。</summary>
     public List<TicketNumber>? TicketNumber { get; set; }
 
@@ -221,6 +224,37 @@ public sealed class Price
 
     /// <summary>总价 (ACNY)。</summary>
     public decimal? Total { get; set; }
+}
+
+/// <summary>PAT:A 返回的一个运价方案（单人价格）。</summary>
+public sealed class FareQuote
+{
+    /// <summary>方案序号，即 SFC:01 中的编号。</summary>
+    public int No { get; set; }
+
+    /// <summary>乘客类型：PAT:A*CH 为儿童，PAT:A*IN 为婴儿，否则成人。</summary>
+    public PassengerType Type { get; set; }
+
+    /// <summary>舱位 / 运价基础，如 Y、Y+Y。</summary>
+    public string? FareBasis { get; set; }
+
+    /// <summary>币种。</summary>
+    public string? Currency { get; set; }
+
+    /// <summary>票面价。</summary>
+    public decimal? Fare { get; set; }
+
+    /// <summary>机场建设费 (TAX)；免收为 0。</summary>
+    public decimal? Tax { get; set; }
+
+    /// <summary>燃油附加费 (YQ)；免收为 0。</summary>
+    public decimal? YQ { get; set; }
+
+    /// <summary>总价。</summary>
+    public decimal? Total { get; set; }
+
+    /// <summary>方案原文。</summary>
+    public string Text { get; set; } = "";
 }
 
 /// <summary>单项税费。</summary>
