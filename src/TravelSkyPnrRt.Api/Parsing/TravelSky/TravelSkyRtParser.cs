@@ -10,6 +10,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
 {
     public GdsType Source => GdsType.TravelSky;
 
+    /// <summary>出现航段、Office 号、SSR、FN 或 TN 任一特征即认为是中航信格式。</summary>
     public bool CanParse(string text)
     {
         return RtTextSplitter.Split(Normalize(text)).Any(i =>
@@ -22,6 +23,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
     /// <summary>全角转半角并转大写。</summary>
     private static string Normalize(string text) => text.Normalize(NormalizationForm.FormKC).ToUpperInvariant();
 
+    /// <summary>没有序号的首行是否是姓名行：末尾有编码，且含 "/" 或中文。</summary>
     internal static bool IsUnnumberedName(string text) =>
         RecordLocator().IsMatch(text) && (text.Contains('/') || text.Any(c => c is >= '\u4e00' and <= '\u9fff'));
 
@@ -31,6 +33,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         var normalized = Normalize(text);
         var items = RtTextSplitter.Split(normalized);
 
+        // 第一个非姓名条目之前的都属于姓名区
         var nameCount = 0;
         while (nameCount < items.Count && !IsNonNameItem(items[nameCount].Text)) nameCount++;
 
@@ -84,6 +87,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         return pnr;
     }
 
+    /// <summary>是否为姓名以外的条目（航段或其他已知项）。</summary>
     internal static bool IsNonNameItem(string text) =>
         Segment().IsMatch(text) || FlightLike().IsMatch(text) || NonName().IsMatch(text);
 
@@ -98,6 +102,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         || (text.Contains("CTCM", StringComparison.Ordinal) && !Mobile().IsMatch(text))
         || OpenSegment().IsMatch(text);
 
+    /// <summary>判断字段块类型。</summary>
     private static BlockType Classify(string text) => text switch
     {
         _ when Segment().IsMatch(text) || FlightLike().IsMatch(text) || Surface().IsMatch(text) => BlockType.Segment,
@@ -114,6 +119,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
 
     // ---------- 乘客 ----------
 
+    /// <summary>从姓名区提取 PNR 编码和乘客（含儿童后缀、称谓）。</summary>
     private static void ParseNames(PnrInfo pnr, List<RtItem> items)
     {
         if (items.Count == 0) return;
@@ -155,6 +161,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         }
     }
 
+    /// <summary>从 XN/IN 或 SSR INFT 建立婴儿乘客，同一陪同人只建一次。</summary>
     private static void ParseInfant(PnrInfo pnr, string body)
     {
         var match = XnInfant().Match(body);
@@ -172,6 +179,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         });
     }
 
+    /// <summary>按 SSR CHLD 把乘客标记为儿童。</summary>
     private static void ParseChild(PnrInfo pnr, string body)
     {
         var match = SsrChild().Match(body);
@@ -183,6 +191,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         person.Birthday ??= match.Groups["birth"].Value;
     }
 
+    /// <summary>解析证件信息（SSR FOID / SSR DOCS）。</summary>
     private static void ParseDocument(PnrInfo pnr, string body)
     {
         if (Foid().Match(body) is { Success: true } foid)
@@ -241,6 +250,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         target.Expired = NullIfEmpty(parts[6]);
     }
 
+    /// <summary>18 位身份证：第 7~14 位为生日，第 17 位奇数为男、偶数为女。</summary>
     private static void FillFromChineseId(Person person, string number)
     {
         if (number.Length != 18) return;
@@ -251,6 +261,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         person.Nationality ??= "CN";
     }
 
+    /// <summary>从 CTCM 提取手机号并关联乘客。</summary>
     private static void ParseMobile(PnrInfo pnr, string body)
     {
         var match = Mobile().Match(body);
@@ -283,6 +294,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
 
     // ---------- 航段 ----------
 
+    /// <summary>解析航段：航班、舱位、日期时间、三字码、航站楼及大编码。</summary>
     private static void ParseSegment(PnrInfo pnr, string body, DateOnly reference)
     {
         var rph = pnr.Journey.Count + 1;
@@ -345,6 +357,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         pnr.Journey.Add(journey);
     }
 
+    /// <summary>统一航站楼写法："1" 转 "T1"，"--" 视为无。</summary>
     private static string? TerminalName(string value) => value switch
     {
         "" or "--" => null,
@@ -400,6 +413,7 @@ public sealed partial class TravelSkyRtParser : IPnrParser
 
     // ---------- 运价 ----------
 
+    /// <summary>解析 FN 运价项：按 / 拆分，逐段识别金额、费率和乘客引用。</summary>
     private static void ParsePrice(PnrInfo pnr, string body)
     {
         var price = new Price();
@@ -454,95 +468,149 @@ public sealed partial class TravelSkyRtParser : IPnrParser
     private static string? NullIfEmpty(string value) => value.Length == 0 ? null : value;
 
     // ---------- 正则 ----------
+    // 匹配对象都是经 Normalize（半角、大写）和 RtTextSplitter 切分（已去掉条目序号）后的文本。
 
+    // 航段行，如 "3U8085 H   WE19SEP  CTUNRT HK1   1145 1755+1          E T11"
+    //   share  代码共享标记 *（可选）
+    //   flight 航班号：航司二字码（至少含一个字母，如 CA、3U）+ 1~4 位数字 + 后缀字母，中间允许一个空格
+    //   cabin  舱位，如 H、Y1
+    //   date   日期 ddMMM，可带星期前缀和两位年份：19SEP、WE19SEP、MO10MAR25
+    //   from/to 出发、到达三字码，可连写或用 - 分隔，可紧贴日期
+    //   status 订座状态，如 HK1、RR2（可选）
+    //   dep/arr 起飞、到达时间 HHMM 或 HH:MM
+    //   offset 跨天标记，如 +1、-1
+    //   rest   剩余部分：电子客票标记 E、航站楼、航司大编码
     [GeneratedRegex(@"^(?<share>\*)?\s*(?<flight>(?=\d?[A-Z])[A-Z0-9]{2} ?\d{1,4}[A-Z]?)\s+(?<cabin>[A-Z]\d?)\s+(?<date>(?:MO|TU|WE|TH|FR|SA|SU)?\d{2}[A-Z]{3}(?:\d{2})?)\s*(?<from>[A-Z]{3})\s*-?\s*(?<to>[A-Z]{3})\s+(?:(?<status>[A-Z]{2}\d{0,3})\s+)?(?<dep>\d{2}:?\d{2})[\s-]+(?<arr>\d{2}:?\d{2})(?<offset>[+-]\d)?(?<rest>.*)$")]
     private static partial Regex Segment();
 
+    // "像航段"的行：以航班号（3~4 位数字）开头即可。
+    // 用于识别格式异常的航段：匹配它但不匹配 Segment() 时记入告警，避免静默丢失。
     [GeneratedRegex(@"^\*?(?=\d?[A-Z])[A-Z0-9]{2} ?\d{3,4}[A-Z]?(?=\s)")]
     private static partial Regex FlightLike();
 
+    // 缺少 E 标记时的航站楼兜底匹配：只认 "T2 T1"、"--T2" 这类明确写法
     [GeneratedRegex(@"(?<![A-Z0-9])(?<raw>(?<dep>T\d|--)\s*(?<arr>T\d|--))(?![A-Z0-9])")]
     private static partial Regex BareTerminals();
 
+    // 宽松票号匹配：SSR TKNE 的航段部分不规范时，仍提取 13 位票号（可带 INF 和 /Pn）
     [GeneratedRegex(@"(?<inf>INF\s*)?(?<!\d)(?<number>\d{3}-?\d{10})(?!\d)(?:.*/P(?<p>\d{1,3}))?")]
     private static partial Regex LooseTicket();
 
+    // 连同指令一起复制时的指令行，如 ">RT H00000"、"RT:H00000"；姓名区没有编码时从这里取
     [GeneratedRegex(@"^\s*>?\s*RT[:\s]*([A-Z0-9]{6})\s*$", RegexOptions.Multiline)]
     private static partial Regex CommandLocator();
 
+    // 地面段（到达与下一段出发地不同，中间不乘机）
     [GeneratedRegex(@"^ARNK\b")]
     private static partial Regex Surface();
 
+    // 带航线的地面段，如 "ARNK PEKTSN"
     [GeneratedRegex(@"^ARNK\s+(?<from>[A-Z]{3})(?<to>[A-Z]{3})\b")]
     private static partial Regex SurfaceRoute();
 
+    // 非姓名条目的开头特征，用来确定姓名区在哪里结束：
+    //   SSR/OSI/RMK/ARNK；TL/ TN/ FN/ FC/ FP/ EI/ XN/ TC/ NM/ 开头的项；
+    //   代理人联系项 "T/..."、"SHA/T ..."；Office 号 "PEK000"；不定期航段 "CAOPEN"
     [GeneratedRegex(@"^(?:(?:SSR|OSI|RMK|ARNK)\b|(?:TL|TN|FN|FC|FP|EI|XN|TC|NM)/|T/|[A-Z]{3}/T[\s/]|[A-Z]{3}\d{3}$|\*?[A-Z0-9]{2}OPEN\b)")]
     private static partial Regex NonName();
 
+    // Office 号：整条只有城市三字码 + 3 位数字，如 "PEK000"
     [GeneratedRegex(@"^[A-Z]{3}\d{3}$")]
     private static partial Regex Office();
 
+    // PNR 编码：姓名区末尾的 6 位字母数字，前面是空格或直接紧跟中文姓名
     [GeneratedRegex(@"(?:\s|(?<=[^\x00-\x7F]))([A-Z0-9]{6})\s*$")]
     private static partial Regex RecordLocator();
 
+    // 姓名区里的乘客序号 "1."，支持连写："1.张三2.李四"、"1.LI/SI2.WANG/WU"
     [GeneratedRegex(@"(?<=^|\s|[^\x00-\x7F]|[A-Z])(\d{1,3})\.")]
     private static partial Regex NameMarker();
 
+    // 儿童后缀："ZHANG/SAN CHD"、"张小明CHD"（拼音名必须有空格，避免误切名字本身）
     [GeneratedRegex(@"(?:\s+|(?<=\P{IsBasicLatin}))CHD$")]
     private static partial Regex ChildSuffix();
 
+    // 称谓后缀，同时用于推断性别：MR/MSTR 为男，其余为女
     [GeneratedRegex(@"\s+(MR|MRS|MS|MSTR|MISS)$")]
     private static partial Regex Title();
 
+    // 婴儿项，如 "XN/IN/张小宝INF(MAR25)/P1"
+    //   name 婴儿姓名；birth 出生月年 MMMyy；p 陪同成人序号
     [GeneratedRegex(@"^XN/IN/(?<name>.+?)(?:\s*INF)?\s*\((?<birth>[A-Z]{3}\d{2})\)\s*/P(?<p>\d{1,3})")]
     private static partial Regex XnInfant();
 
+    // 婴儿服务项，如 "SSR INFT CA KK1 PEKSHA 1831 Y12OCT ZHANG/BAOBAO 01JAN26/P1"
+    //   name 拼音姓名；birth 生日 ddMMMyy；p 陪同成人序号
     [GeneratedRegex(@"^SSR INFT\s.*?\d{2}[A-Z]{3}\s+(?<name>[^/\s]+/[^/]+?)\s+(?<birth>\d{2}[A-Z]{3}\d{2})\s*/P(?<p>\d{1,3})")]
     private static partial Regex SsrInfant();
 
+    // 证件项，如 "SSR FOID CA HK1 NI000000000000000000/P1"
+    //   type 证件类型：NI 身份证、PP 护照、ID 其他、CC 信用卡；number 号码；p 乘客序号
     [GeneratedRegex(@"^SSR FOID\s.*?\b(?<type>NI|PP|ID|CC)(?<number>[A-Z0-9]+)(?:/P(?<p>\d{1,3}))?")]
     private static partial Regex Foid();
 
+    // 护照信息项，如 "SSR DOCS 3U HK1 P/CN/E00000000/CN/12DEC53/M/08OCT26/ZHANG/SAN/P1"
+    //   doc 从证件类型开始的部分，再按 / 拆成各字段
     [GeneratedRegex(@"^SSR DOCS\s.*?\s(?<doc>[A-Z]{1,2}/.*)$")]
     private static partial Regex Docs();
 
+    // 行尾乘客引用："/P1"、"/P1/P2"、"/P1/2"，后面可跟航段引用 "/S2"
     [GeneratedRegex(@"/P(?<p>\d{1,3}(?:/P?\d{1,3})*)(?:/S[\d/S-]*)?\s*$")]
     private static partial Regex PassengerRef();
 
+    // 乘客手机号：兼容 "SSR CTCM CZ HK1 13800000000/P1" 和 "OSI 3U CTCM13800000000/P1"
+    //   phone 7~15 位号码
     [GeneratedRegex(@"\bCTCM(?:\s+[A-Z0-9]{2}\s+[A-Z]{2}\d)?[\s/]*(?<phone>\d{7,15})")]
     private static partial Regex Mobile();
 
+    // 航段行尾的航司大编码，如 "-CA-M99999"
     [GeneratedRegex(@"-(?<airline>[A-Z0-9]{2})-(?<code>[A-Z0-9]{5,6})\b")]
     private static partial Regex InlineAirlinePnr();
 
+    // 备注项里的航司大编码，如 "RMK CA/M99999"
     [GeneratedRegex(@"^RMK\s+(?<airline>[A-Z0-9]{2})/(?<code>[A-Z0-9]{5,6})$")]
     private static partial Regex RemarkPnr();
 
     // "E" 之后依次为出发、到达航站楼，如 "T2T3"、"--T2"、"T11"、"1 T1"
+    //   gap 是 E 后的空格：固定列宽下空格很多且只有一个值时，该值是到达航站楼
+    //   dep/arr 可为 --（无）、字母+数字（T1、N1、S1）、单个数字或单个字母
     [GeneratedRegex(@"(?:^|\s)E(?<gap>\s+)(?<raw>(?<dep>--|[A-Z]\d|\d|[A-Z](?=\s|$))\s*(?<arr>--|[A-Z]\d|\d|[A-Z](?=\s|$))?)")]
     private static partial Regex Terminals();
 
+    // 电子票号项，如 "SSR TKNE CZ HK1 CANSHA 3571 Q24DEC 7840000000000/1/P1"
+    //   airline 航司；route 航线六字码；flight 航班数字；inf 婴儿票；number 13 位票号；p 乘客序号
     [GeneratedRegex(@"^SSR TKNE\s+(?<airline>[A-Z0-9]{2})\s+[A-Z]{2}\d+\s+(?<route>[A-Z]{6})\s+(?<flight>\d{1,4}[A-Z]?)\s+[A-Z]\d{2}[A-Z]{3}\s+(?<inf>INF\s*)?(?<number>\d{3}-?\d{10})(?:/\d)?(?:/P(?<p>\d{1,3}))?")]
     private static partial Regex Tkne();
 
+    // 票号项，如 "TN/784-0000000000/P1"、婴儿 "TN/IN/..."；
+    // 连续客票后缀 "-01"、"/03" 只取首张票号
     [GeneratedRegex(@"^TN/(?<inf>IN/)?(?<number>\d{3}-?\d{10})(?:[-/]\d{2})?(?:/P(?<p>\d{1,3}))?")]
     private static partial Regex Tn();
 
+    // 不定期（OPEN）航段，如 "CAOPEN Y KMGTNA"：暂不解析，记入告警
     [GeneratedRegex(@"^\*?[A-Z0-9]{2}OPEN\b")]
     private static partial Regex OpenSegment();
 
+    // 儿童服务项，如 "SSR CHLD CA HK1/01JAN20/P2"；birth 生日，p 乘客序号
     [GeneratedRegex(@"^SSR CHLD\s.*?(?<birth>\d{2}[A-Z]{3}\d{2})(?:/P(?<p>\d{1,3}))?")]
     private static partial Regex SsrChild();
 
+    // UATP 卡支付标记："RMK TP1876XXXXXXX0000" 或 "FP/CC/TP..."
     [GeneratedRegex(@"^(?:RMK\s+TP|FP/CC/TP)[0-9X]+")]
     private static partial Regex Uatp();
 
+    // FN 运价项按 / 拆分后的单个金额，如 "FCNY790.00"、"TCNY50.00CN"
+    //   kind：F 票面价、S 实收价、R 净价、X 税费合计、A 总价、T 单项税费
+    //   currency 币种；value 金额；code 税费代码（仅 T，如 CN 机建、YQ 燃油）
+    //   免税写法如 "TEXEMPTYQ" 不匹配，直接忽略
     [GeneratedRegex(@"^(?:(?<kind>[FSRXA])(?<currency>[A-Z]{3})\s*(?<value>\d{1,12}(?:\.\d{1,4})?)|(?<kind>T)(?<currency>[A-Z]{3})\s*(?<value>\d{1,12}(?:\.\d{1,4})?)(?<code>[A-Z0-9]{2}))$")]
     private static partial Regex Amount();
 
+    // 代理费率，如 "C3.00"
     [GeneratedRegex(@"^C(\d{1,3}(?:\.\d{1,4})?)$")]
     private static partial Regex Commission();
 
+    // FN 项里的乘客引用："P1" 或续写的 "2"
     [GeneratedRegex(@"^P?(?<p>\d{1,2})$")]
     private static partial Regex PriceRef();
 }

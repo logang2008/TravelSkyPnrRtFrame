@@ -17,6 +17,7 @@ builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 
+// JSON 请求：{ "text": "...", "source": "Auto", "referenceDate": "2026-01-01" }
 app.MapPost("/api/pnr/parse", (ParseRequest request, IEnumerable<IPnrParser> parsers, TimeProvider clock) =>
     Parse(request.Text, request.Source, request.ReferenceDate, parsers, clock));
 
@@ -31,6 +32,7 @@ app.MapPost("/api/pnr/parse/text", async (HttpRequest request, IEnumerable<IPnrP
 
 app.Run();
 
+// 公共处理：校验长度、按 source 或自动识别选择解析器
 static IResult Parse(string? text, GdsType source, DateOnly? referenceDate, IEnumerable<IPnrParser> parsers, TimeProvider clock)
 {
     if (string.IsNullOrWhiteSpace(text))

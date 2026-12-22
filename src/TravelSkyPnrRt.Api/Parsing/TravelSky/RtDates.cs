@@ -2,8 +2,10 @@ using System.Globalization;
 
 namespace TravelSkyPnrRt.Api.Parsing.TravelSky;
 
+/// <summary>RT 日期处理。</summary>
 internal static class RtDates
 {
+    // 无年份的日期允许比参考日期早这么多天（刚飞过的航段），更早的算作下一年
     private const int PastToleranceDays = 65;
     private static readonly string[] WeekDays = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
