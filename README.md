@@ -22,6 +22,24 @@ curl -H "Content-Type: text/plain; charset=utf-8" --data-binary @rt.txt http://l
 
 状态码：400 文本为空，413 超过 50,000 字符，422 无法识别格式，501 指定的 GDS 尚未实现。
 
+## Swagger
+
+启动后访问 `http://localhost:<端口>/swagger`。关闭：配置 `Swagger:Enabled=false`。
+
+## 日志
+
+`/api` 请求写入 `logs/`（相对项目目录），按天滚动，单文件 50MB，最多保留 30 个：
+
+| 文件 | 内容 |
+|------|------|
+| `request-日期.log` | 入参（RT 原文按多行记录） |
+| `response-日期.log` | 状态码、耗时、返回 JSON |
+| `error-日期.log` | 异常、4xx/5xx、解析告警（附原文） |
+
+同一请求用 `RequestId` 关联。**排查解析问题时，把 `error` 日志里的原文发来即可。**
+
+配置项：`PnrLog:Directory` 改目录；`PnrLog:Mask`（默认 `true`）把 6 位以上连续数字（证件号、手机号、票号）除前 3 位外置 0。**姓名及字母数字混合的短号码不脱敏**，请控制日志访问权限。
+
 ## 返回字段
 
 | 字段 | 内容 |
