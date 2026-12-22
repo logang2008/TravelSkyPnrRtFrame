@@ -1,0 +1,169 @@
+using TravelSkyPnrRt.Api.Models;
+using TravelSkyPnrRt.Api.Parsing.TravelSky;
+
+namespace TravelSkyPnrRt.Tests;
+
+public class TravelSkyRtParserTests
+{
+    private static readonly TravelSkyRtParser Parser = new();
+
+    private const string Sample1 = """
+            1.ZHONG/XXXXXX H00000 
+        2.  3U8085 H   WE19SEP  CTUNRT HK1   1145 1755          E T11  
+        	-CA-M99999 
+        3.  3U8086 Q   SU30SEP  NRTCTU HK1   2020 0030+1        E 1 T1 
+        	-CA-M99999 
+        4.PEK/T PEK/T010-00000000/xxxxxxxx (BEIJING) xxxxxxxxxx TRAVEL SERVICE CO.,   
+           LTD ABCDEFG 
+        5.TL/0945/19SEP/PEK000 
+        6.SSR ADTK 1E BY PEK08SEP18/2147 OR CXL 3U8085 H19SEP  
+        7.SSR DOCS 3U HK1 P/CN/E80000000/CN/12DEC53/M/08OCT26/ZHONG/xxxxxx/P1  
+        8.OSI 3U CTCT10000000000   
+        9.OSI 3U CTCM10000000000/P1                                                   
+        10.RMK NAME xiiiiiixii                                                             
+
+        12.RMK CA/M99999
+        13.PEK000
+        """;
+
+    [Fact]
+    public void ParsesSample1()
+    {
+        var pnr = Parser.Parse(Sample1, new DateOnly(2018, 9, 8));
+
+        Assert.Equal("H00000", pnr.Code);
+        Assert.Equal("PEK000", pnr.OfficeNumber);
+        Assert.Equal(new AirlinePnr("CA", "M99999"), Assert.Single(pnr.AirlineCodes));
+        Assert.Null(pnr.Price);
+        Assert.Null(pnr.TicketNumber);
+        Assert.Empty(pnr.Warnings);
+
+        Assert.Collection(pnr.Journey,
+            j =>
+            {
+                Assert.Equal((1, "3U8085", "H", "CTU", "NRT"), (j.RPH, j.FlightNumber, j.Combin, j.DepartCode, j.ArrCode));
+                Assert.Equal(new DateTime(2018, 9, 19, 0, 0, 0, DateTimeKind.Utc), j.DepartDate);
+                Assert.Equal(("1145", "1755"), (j.DepartTime, j.ArrTime));
+                Assert.Equal(("T11", "T1", "T1"), (j.Terminal, j.DepartTerminal, j.ArrTerminal));
+            },
+            j =>
+            {
+                Assert.Equal(new DateTime(2018, 10, 1, 0, 0, 0, DateTimeKind.Utc), j.ArrDate);
+                Assert.Equal(("1 T1", "T1", "T1"), (j.Terminal, j.DepartTerminal, j.ArrTerminal));
+            });
+
+        var person = Assert.Single(pnr.Person);
+        Assert.Equal(("ZHONG/XXXXXX", PassengerType.Adult), (person.Name, person.Type));
+        Assert.Equal(("P", "E80000000", "CN", "CN", "M"),
+            (person.IDType, person.IDNumber, person.IDIssue, person.Nationality, person.Gender));
+        Assert.Equal(("12DEC53", "08OCT26", "10000000000"), (person.Birthday, person.Expired, person.Mobile));
+    }
+
+    [Fact]
+    public void ParsesSample2()
+    {
+        const string text = """
+            1.张三 HX650J 
+            2.CZ3571 Q TH24DEC CANSHA RR1 1500 1715 E T2 T2 
+            3.SHA/T SHA/T 4000000000/SHANGHAI EXAMPLE AVIATION TRAVEL AGENCY CO.,LTD/ZHANGSAN 
+            4.13800000000 
+            5.T 
+            6.SSR FOID CZ HK1 NI110101196805110718/P1 
+            7.SSR ADTK 1E BY SHA20DEC26/2123 OR CXL CZ BOOKING 
+            8.SSR TKNE CZ HK1 CANSHA 3571 Q24DEC 7845049064137/1/P1 
+            9.SSR CTCM CZ HK1 13900000000/P1 
+            10.OSI CZ CTCE100000000//EXAMPLE.COM 
+            11.OSI CZ CTCT15000000000 
+            12.RMK CMS/A/** 
+            13.RMK TJ SHA396 
+            14.RMK CA/NEJ14B 
+            15.FN/A/FCNY790.00/SCNY790.00/C0.00/XCNY200.00/TCNY50.00CN/TCNY150.00YQ/ACNY990.00 
+            16.TN/784-5049064137/P1 
+            17.FP/CASH,CNY 
+            18.SHA396
+            """;
+
+        var pnr = Parser.Parse(text, new DateOnly(2026, 12, 22));
+
+        Assert.Equal(("HX650J", "SHA396"), (pnr.Code, pnr.OfficeNumber));
+        Assert.Empty(pnr.Warnings);
+
+        var journey = Assert.Single(pnr.Journey);
+        Assert.Equal(new DateTime(2026, 12, 24, 0, 0, 0, DateTimeKind.Utc), journey.DepartDate);
+        Assert.Equal(("T2", "T2"), (journey.DepartTerminal, journey.ArrTerminal));
+
+        var person = Assert.Single(pnr.Person);
+        Assert.Equal(("张三", "NI", "110101196805110718"), (person.Name, person.IDType, person.IDNumber));
+        Assert.Equal(("11MAY68", "M", "13900000000"), (person.Birthday, person.Gender, person.Mobile));
+
+        var price = Assert.Single(pnr.Price!);
+        Assert.Equal((790m, 200m, 990m), (price.Fare, price.TaxTotal, price.Total));
+
+        var ticket = Assert.Single(pnr.TicketNumber!);
+        Assert.Equal(("7845049064137", 1), (ticket.Number, ticket.PersonRPH));
+    }
+
+    [Fact]
+    public void ParsesChildInfantTicketsAndPrices()
+    {
+        const string text = """
+             1.张伟 2.张小明CHD 3.LI/NAMR JX1234
+             4.  CA1831 Y   FR01JAN  PEKSHA RR2   2300 0110+1          E --T2 
+             5.  *CA1832 Y1 SU03JAN  SHAPEK RR2   0800 1020          E T2T3 S
+             6.SSR FOID CA HK1 NI11010119900307123X/P1
+             7.SSR TKNE CA HK1 PEKSHA 1831 Y01JAN 9992000000001/1/P1
+             8.SSR TKNE CA HK1 SHAPEK 1832 Y03JAN 9992000000001/2/P1
+             9.SSR TKNE CA HK1 PEKSHA 1831 Y01JAN INF9992000000003/1/P1
+            10.XN/IN/张宝INF(MAR26)/P1
+            11.TN/999-2000000001/P1
+            12.FN/FCNY1000.00/SCNY1000.00/C3.00/XCNY170.00/TCNY50.00CN/TCNY120.00YQ/
+                ACNY1170.00/P1
+            13.FN/FCNY500.00/SCNY500.00/C0.00/XCNY60.00/TCNY60.00YQ/ACNY560.00/P2
+            14.FN/A/IN/FCNY100.00/SCNY100.00/C0.00/TCNYEXEMPT/ACNY100.00/P1
+            15.PEK000
+            """;
+
+        var pnr = Parser.Parse(text, new DateOnly(2026, 12, 22));
+
+        Assert.Equal("JX1234", pnr.Code);
+        Assert.Equal(
+            [("张伟", PassengerType.Adult), ("张小明", PassengerType.Child), ("LI/NAMR", PassengerType.Adult), ("张宝", PassengerType.Infant)],
+            pnr.Person.Select(p => (p.Name, p.Type)));
+        Assert.Equal("07MAR90", pnr.Person[0].Birthday);
+
+        Assert.Equal(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc), pnr.Journey[0].DepartDate);
+        Assert.Null(pnr.Journey[0].DepartTerminal);
+        Assert.Equal("T2", pnr.Journey[0].ArrTerminal);
+        Assert.True(pnr.Journey[1].IsCodeShare);
+
+        // TKNE 与 TN 中重复的票号只保留一条
+        Assert.Equal(["9992000000001", "9992000000003"], pnr.TicketNumber!.Select(t => t.Number));
+        Assert.Equal(2, pnr.TicketNumber![0].Segments.Count);
+        Assert.True(pnr.TicketNumber![1].IsInfant);
+
+        Assert.Equal(
+            [PassengerType.Adult, PassengerType.Child, PassengerType.Infant],
+            pnr.Price!.Select(p => p.Type));
+        Assert.Equal([new TaxItem("CN", 50m), new TaxItem("YQ", 120m)], pnr.Price![0].Taxes);
+        Assert.Equal((1000m, 170m, 1170m), (pnr.Price![0].Fare, pnr.Price![0].TaxTotal, pnr.Price![0].Total));
+    }
+
+    [Fact]
+    public void RejoinsWrappedLinesAndPageMarkers()
+    {
+        var docs = "3.SSR DOCS CA HK1 P/CN/E12345678/CN/01JAN90/F/01JAN30/WANGWANGWANG/XIAOXIAOXI".PadRight(79, 'A');
+        var text = $"""
+             1.WANG/XIAO ABC123
+             2.  CA981  J   TU22DEC  PEKJFK HK1   1300 1420          E T3T1    +
+            -{docs}
+            O/P1
+            15.FN/FCNY100.00/ACNY100.00
+            """;
+
+        var pnr = Parser.Parse(text, new DateOnly(2026, 12, 1));
+
+        Assert.Equal(100m, Assert.Single(pnr.Price!).Total);
+        Assert.Equal("E12345678", Assert.Single(pnr.Person).IDNumber);
+        Assert.Equal("T1", Assert.Single(pnr.Journey).ArrTerminal);
+    }
+}
