@@ -365,8 +365,33 @@ public class TravelSkyRtParserTests
         Assert.Equal([("7810000000002", 2, 3), ("7810000000001", 1, 3)],
             pnr.TicketNumber!.Select(t => (t.Number, t.PersonRPH!.Value, t.Segments.Count)));
         Assert.Equal("EP0000000", pnr.Person[1].IDNumber);
+        Assert.Equal(["7810000000001"], pnr.Person[0].TicketNumbers);
+        Assert.Equal(["7810000000002"], pnr.Person[1].TicketNumbers);
         // 末尾被截断的 DOCS 需提示
         Assert.Equal("未能解析: SSR DOCS SK HK1", Assert.Single(pnr.Warnings));
+    }
+
+    [Theory]
+    [InlineData("SEAME  12E", "T1", "T2E")]
+    [InlineData("E 2E1", "T2E", "T1")]
+    [InlineData("E 1T2", "T1", "T2")]
+    [InlineData("E  3 C", "T3", "C")]
+    [InlineData("SEAME", null, null)]
+    public void ParsesTerminalVariants(string tail, string? depart, string? arrive)
+    {
+        var pnr = Parser.Parse($"1.LI/SI HXYZ12\n2.  AF111  B1  SA01FEB  PVGCDG HK1   2205 0550+1  {tail}\n3.BJS001",
+            new DateOnly(2025, 1, 1));
+
+        var journey = Assert.Single(pnr.Journey);
+        Assert.Equal((depart, arrive), (journey.DepartTerminal, journey.ArrTerminal));
+    }
+
+    [Fact]
+    public void ParsesTicketingTimeLimit()
+    {
+        var pnr = Parser.Parse(Sample1, new DateOnly(2018, 9, 8));
+
+        Assert.Equal(new DateTime(2018, 9, 19, 9, 45, 0), pnr.TicketingTimeLimit);
     }
 
     [Fact]

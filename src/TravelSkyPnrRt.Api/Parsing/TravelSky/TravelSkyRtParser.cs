@@ -70,8 +70,13 @@ public sealed partial class TravelSkyRtParser : IPnrParser
                 case BlockType.Office:
                     pnr.OfficeNumber = body;
                     break;
+                case BlockType.TimeLimit:
+                    ParseTimeLimit(pnr, body, referenceDate);
+                    break;
             }
         }
+
+        AssignTickets(pnr);
 
         // 手机号：先处理 OSI 再处理 SSR，使 SSR CTCM 覆盖 OSI CTCM
         foreach (var block in blocks.Where(b => b.Type is BlockType.Ssr or BlockType.Osi).OrderBy(b => b.Type == BlockType.Ssr))
@@ -360,11 +365,11 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         pnr.Journey.Add(journey);
     }
 
-    /// <summary>统一航站楼写法："1" 转 "T1"，"--" 视为无。</summary>
+    /// <summary>统一航站楼写法："1" 转 "T1"、"2E" 转 "T2E"，"--" 视为无。</summary>
     private static string? TerminalName(string value) => value switch
     {
         "" or "--" => null,
-        [var d] when char.IsAsciiDigit(d) => $"T{d}",
+        [var d, ..] when char.IsAsciiDigit(d) => $"T{value}",
         _ => value,
     };
 
@@ -412,6 +417,30 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         if (match.Groups["p"].Success) ticket.PersonRPH ??= int.Parse(match.Groups["p"].Value);
         ticket.IsInfant |= match.Groups["inf"].Success;
         return ticket;
+    }
+
+    /// <summary>把票号挂到持票乘客名下；未指明乘客的票号仅在只有一位乘客时归属。</summary>
+    private static void AssignTickets(PnrInfo pnr)
+    {
+        foreach (var ticket in pnr.TicketNumber ?? [])
+        {
+            var candidates = pnr.Person.Where(p => (p.Type == PassengerType.Infant) == ticket.IsInfant).ToList();
+            var person = ticket.PersonRPH is { } rph
+                ? candidates.FirstOrDefault(p => p.RPH == rph)
+                : candidates.Count == 1 ? candidates[0] : null;
+            person?.TicketNumbers.Add(ticket.Number);
+        }
+    }
+
+    /// <summary>出票时限："TL/0945/19SEP/PEK000"（当地时间）。</summary>
+    private static void ParseTimeLimit(PnrInfo pnr, string body, DateOnly reference)
+    {
+        var m = TimeLimit().Match(body);
+        if (!m.Success
+            || !TimeOnly.TryParseExact(m.Groups["time"].Value, "HHmm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+            || RtDates.Flight(m.Groups["date"].Value, reference, out _) is not { } date)
+            return;
+        pnr.TicketingTimeLimit = date.ToDateTime(time);
     }
 
     // ---------- 运价 ----------
@@ -581,9 +610,9 @@ public sealed partial class TravelSkyRtParser : IPnrParser
 
     // "E" 之后依次为出发、到达航站楼，如 "T2T3"、"--T2"、"T11"、"1 T1"
     //   gap 是 E 后的空格：固定列宽下空格很多且只有一个值时，该值是到达航站楼
-    //   dep/arr 可为 --（无）、字母+数字（T1、N1、S1）、单个数字或单个字母
+    //   dep/arr 可为 --（无）、字母+数字（T1、N1、S1）、数字+字母（巴黎 2A~2G）、单个数字或单个字母
     //   E 前可能粘着餐食等代码（黑屏固定列宽），如 "SEAME  3 1"
-    [GeneratedRegex(@"(?:^|\s)[A-Z]{0,4}E(?<gap>\s+)(?<raw>(?<dep>--|[A-Z]\d|\d|[A-Z](?=\s|$))\s*(?<arr>--|[A-Z]\d|\d|[A-Z](?=\s|$))?)")]
+    [GeneratedRegex(@"(?:^|\s)[A-Z]{0,4}E(?<gap>\s+)(?<raw>(?<dep>--|[A-Z]\d|\d[A-G]|\d|[A-Z](?=\s|$))\s*(?<arr>--|[A-Z]\d|\d[A-G]|\d|[A-Z](?=\s|$))?)")]
     private static partial Regex Terminals();
 
     // 电子票号项，如 "SSR TKNE CZ HK1 CANSHA 3571 Q24DEC 7840000000000/1/P1"
@@ -595,6 +624,10 @@ public sealed partial class TravelSkyRtParser : IPnrParser
     // 连续客票后缀 "-01"、"/03" 只取首张票号
     [GeneratedRegex(@"^TN/(?<inf>IN/)?(?<number>\d{3}-?\d{10})(?:[-/]\d{2})?(?:/P(?<p>\d{1,3}))?")]
     private static partial Regex Tn();
+
+    // 出票时限项，如 "TL/0945/19SEP/PEK000"；time 时分，date 日期（可带两位年份）
+    [GeneratedRegex(@"^TL/(?<time>\d{4})/(?<date>\d{2}[A-Z]{3}(?:\d{2})?)(?![A-Z0-9])")]
+    private static partial Regex TimeLimit();
 
     // 不定期（OPEN）航段，如 "CAOPEN Y KMGTNA"：暂不解析，记入告警
     [GeneratedRegex(@"^\*?[A-Z0-9]{2}OPEN\b")]

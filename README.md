@@ -46,9 +46,9 @@ curl -H "Content-Type: text/plain; charset=utf-8" --data-binary @rt.txt http://l
 
 | 字段 | 内容 |
 |------|------|
-| `Code` / `AirlineCodes` / `OfficeNumber` | PNR 编码、航司大编码、Office 号 |
+| `Code` / `AirlineCodes` / `OfficeNumber` / `TicketingTimeLimit` | PNR 编码、航司大编码、Office 号、出票时限（TL 项） |
 | `Journey` | `RPH`、`FlightNumber`、`Combin`（舱位）、`DepartDate/Time`、`ArrDate/Time`、`DepartCode`、`ArrCode`、`Terminal`（原文）、`DepartTerminal`、`ArrTerminal`、`Status`、`IsCodeShare` |
-| `Person` | `RPH`、`Name`、`Type`（成人/儿童/婴儿）、`IDType`、`IDNumber`、`IDIssue`、`Nationality`、`Birthday`、`Gender`、`Expired`、`Mobile` |
+| `Person` | `RPH`、`Name`、`Type`（成人/儿童/婴儿）、`IDType`、`IDNumber`、`IDIssue`、`Nationality`、`Birthday`、`Gender`、`Expired`、`Mobile`（优先 SSR CTCM）、`TicketNumbers` |
 | `Price` | FN 项：票面价、实收价、代理费率、税费明细（CN 机建 / YQ 燃油）、总价；无则 `null` |
 | `TicketNumber` | 票号（多航段及 TKNE/TN 重复自动去重）、乘客序号、航段；无则 `null` |
 | `Blocks` | 原文按序号切分的字段块（类型 + 原文） |

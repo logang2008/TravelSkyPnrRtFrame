@@ -70,6 +70,9 @@ public sealed class PnrInfo
     /// <summary>出票部门 Office 号：城市三字码加 3 位数字，如 PEK000。</summary>
     public string? OfficeNumber { get; set; }
 
+    /// <summary>出票时限（TL 项，Office 当地时间）；原文没有时为 null。</summary>
+    public DateTime? TicketingTimeLimit { get; set; }
+
     /// <summary>是否 UATP 卡支付。</summary>
     public bool IsUATP { get; set; }
 
@@ -184,6 +187,9 @@ public sealed class Person
 
     /// <summary>手机号（来自 CTCM）。</summary>
     public string? Mobile { get; set; }
+
+    /// <summary>该乘客持有的票号（已去重）；未出票时为空。</summary>
+    public List<string> TicketNumbers { get; } = [];
 }
 
 /// <summary>运价（FN 项）。金额缺失时为 null。</summary>
