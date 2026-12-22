@@ -421,4 +421,72 @@ public class TravelSkyRtParserTests
         Assert.Equal("E12345678", Assert.Single(pnr.Person).IDNumber);
         Assert.Equal("T1", Assert.Single(pnr.Journey).ArrTerminal);
     }
+
+    // 版式参考 github.com/bastarder/Normal 的公开样例，个人信息均已替换
+    [Fact]
+    public void ParsesTicketedPnrWithBannerAndTwoDigitYear()
+    {
+        const string text = """
+              **ELECTRONIC TICKET PNR**
+            1.张甲
+            2.张乙 HXYZ12
+            3.  HU7603 K   SU17JAN16PEKSHA RR2   2045 2255          E T1T2
+            4.SZV/T SZV/T0000-00000000/XXXX BUSINESS CONSULTING CO.,LTD/XXX         ABCDEFG
+            5.END
+            6.T
+            7.SSR FOID HU HK1 NI000000000000000000/P1
+            8.SSR FOID HU HK1 NI000000000000000001/P2
+            9.SSR ADTK 1E BY SZV17JAN16/1914 OR CXL HU7603 K17JAN
+            10.SSR TKNE HU HK1 PEKSHA 7603 K17JAN 8800000000002/1/P2
+            11.SSR TKNE HU HK1 PEKSHA 7603 K17JAN 8800000000001/1/P1
+            12.OSI HU CTCT10000000000
+            13.RMK TJ SZV173
+            14.RMK AO/ABE/KH-/OP-NN /DT-20160117190911
+            15.RMK CA/NH66SX
+            16.RMK AUTOMATIC FARE QUOTE
+            17.FN/A/FCNY990.00/SCNY990.00/C0.00/XCNY50.00/TCNY50.00CN/TEXEMPTYQ/ACNY1040.00
+            18.TN/880-0000000001/P1
+            20.FP/CASH,CNY
+            21.SZV173
+            """;
+
+        var pnr = Parser.Parse(text, new DateOnly(2016, 1, 10));
+
+        Assert.Equal("HXYZ12", pnr.Code);
+        Assert.Equal(["张甲", "张乙"], pnr.Person.Select(p => p.Name));
+        Assert.Equal(new DateTime(2016, 1, 17), Assert.Single(pnr.Journey).DepartDate);
+        Assert.Equal(1040m, Assert.Single(pnr.Price!).Total);
+        Assert.Equal(2, pnr.TicketNumber!.Count);
+        Assert.Equal("SZV173", pnr.OfficeNumber);
+        Assert.Empty(pnr.Warnings);
+    }
+
+    [Fact]
+    public void ParsesFrequentFlyerItemAndMissingArrivalTerminal()
+    {
+        const string text = """
+             1.张甲 HXYZ12
+             2.  FM9073 B   TH21JAN  SHAYNT HK1   0815 1005          E T2--
+             3.SZV/T SZV/T0000-00000000/XXXX BUSINESS CONSULTING CO.,LTD/XXX
+                 ABCDEFG
+             4.END
+             5.TL/0715/21JAN/SZV173
+             6.SSR FOID FM HK1 NI000000000000000000/P1
+             7.SSR CKIN FM
+             8.SSR FQTV FM HK1 SHAYNT 9073 B21JAN MU000000000000/P1
+             9.SSR ADTK 1E BY SZV18JAN16/1616 OR CXL FM9073 B21JAN
+            10.OSI FM CTCT10000000000
+            11.RMK AO/ABE/KH-/OP-NN /DT-20160228791655
+            12.RMK CA/PW5SZ9
+            13.SZV173
+            """;
+
+        var pnr = Parser.Parse(text, new DateOnly(2016, 1, 10));
+
+        var journey = Assert.Single(pnr.Journey);
+        Assert.Equal(("T2", null), (journey.DepartTerminal, journey.ArrTerminal));
+        Assert.Equal(new DateTime(2016, 1, 21, 7, 15, 0), pnr.TicketingTimeLimit);
+        Assert.Equal("PW5SZ9", Assert.Single(pnr.AirlineCodes).Code);
+        Assert.Empty(pnr.Warnings);
+    }
 }
