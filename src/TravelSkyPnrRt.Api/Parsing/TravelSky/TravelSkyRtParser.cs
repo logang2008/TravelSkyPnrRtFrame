@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using TravelSkyPnrRt.Api.Models;
 
@@ -11,15 +12,24 @@ public sealed partial class TravelSkyRtParser : IPnrParser
 
     public bool CanParse(string text)
     {
-        var items = RtTextSplitter.Split(text.ToUpperInvariant());
-        return items.Any(i =>
-            Segment().IsMatch(i.Text) || i.Text.StartsWith("SSR ", StringComparison.Ordinal) || Office().IsMatch(i.Text));
+        return RtTextSplitter.Split(Normalize(text)).Any(i =>
+            Segment().IsMatch(i.Text) || Office().IsMatch(i.Text)
+            || i.Text.StartsWith("SSR ", StringComparison.Ordinal)
+            || i.Text.StartsWith("FN/", StringComparison.Ordinal)
+            || i.Text.StartsWith("TN/", StringComparison.Ordinal));
     }
+
+    /// <summary>全角转半角并转大写。</summary>
+    private static string Normalize(string text) => text.Normalize(NormalizationForm.FormKC).ToUpperInvariant();
+
+    internal static bool IsUnnumberedName(string text) =>
+        RecordLocator().IsMatch(text) && (text.Contains('/') || text.Any(c => c is >= '\u4e00' and <= '\u9fff'));
 
     public PnrInfo Parse(string text, DateOnly referenceDate)
     {
         var pnr = new PnrInfo { Source = Source };
-        var items = RtTextSplitter.Split(text.ToUpperInvariant());
+        var normalized = Normalize(text);
+        var items = RtTextSplitter.Split(normalized);
 
         var nameCount = 0;
         while (nameCount < items.Count && !IsNonNameItem(items[nameCount].Text)) nameCount++;
@@ -60,16 +70,31 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         foreach (var block in blocks.Where(b => b.Type == BlockType.Price))
             ParsePrice(pnr, block.Text);
 
+        foreach (var block in blocks.Where(b => IsUnparsed(b.Text)))
+            pnr.Warnings.Add($"未能解析: {block.Text}");
+
+        pnr.Code ??= CommandLocator().Match(normalized) is { Success: true } rt ? rt.Groups[1].Value : null;
         if (pnr.Code is null) pnr.Warnings.Add("未识别到 PNR 编码");
         if (pnr.Journey.Count == 0) pnr.Warnings.Add("未识别到航段");
         return pnr;
     }
 
-    internal static bool IsNonNameItem(string text) => Segment().IsMatch(text) || NonName().IsMatch(text);
+    internal static bool IsNonNameItem(string text) =>
+        Segment().IsMatch(text) || FlightLike().IsMatch(text) || NonName().IsMatch(text);
+
+    /// <summary>看起来是已知类型，但格式不符、内容会丢失的条目。</summary>
+    private static bool IsUnparsed(string text) =>
+        (FlightLike().IsMatch(text) && !Segment().IsMatch(text))
+        || (text.StartsWith("SSR DOCS", StringComparison.Ordinal) && !Docs().IsMatch(text))
+        || (text.StartsWith("SSR FOID", StringComparison.Ordinal) && !Foid().IsMatch(text))
+        || (text.StartsWith("SSR TKNE", StringComparison.Ordinal) && !LooseTicket().IsMatch(text))
+        || (text.StartsWith("TN/", StringComparison.Ordinal) && !Tn().IsMatch(text))
+        || (text.StartsWith("XN/", StringComparison.Ordinal) && !XnInfant().IsMatch(text))
+        || (text.Contains("CTCM", StringComparison.Ordinal) && !Mobile().IsMatch(text));
 
     private static BlockType Classify(string text) => text switch
     {
-        _ when Segment().IsMatch(text) || Surface().IsMatch(text) => BlockType.Segment,
+        _ when Segment().IsMatch(text) || FlightLike().IsMatch(text) || Surface().IsMatch(text) => BlockType.Segment,
         _ when text.StartsWith("XN/", StringComparison.Ordinal) => BlockType.Infant,
         _ when text.StartsWith("SSR ", StringComparison.Ordinal) => BlockType.Ssr,
         _ when text.StartsWith("OSI ", StringComparison.Ordinal) => BlockType.Osi,
@@ -240,6 +265,8 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         }
 
         var m = Segment().Match(body);
+        if (!m.Success) return;
+        var flight = m.Groups["flight"].Value.Replace(" ", "");
         var date = RtDates.Flight(m.Groups["date"].Value, reference, out var mismatch);
         if (date is null) pnr.Warnings.Add($"航段日期无法解析: {body}");
         if (mismatch) pnr.Warnings.Add($"航段星期与日期不符，年份按参考日期推断: {body}");
@@ -250,15 +277,15 @@ public sealed partial class TravelSkyRtParser : IPnrParser
         {
             RPH = rph,
             IsCodeShare = m.Groups["share"].Success,
-            FlightNumber = m.Groups["flight"].Value,
+            FlightNumber = flight,
             Combin = m.Groups["cabin"].Value,
-            Status = m.Groups["status"].Value,
+            Status = NullIfEmpty(m.Groups["status"].Value),
             DepartCode = m.Groups["from"].Value,
             ArrCode = m.Groups["to"].Value,
             DepartDate = departDate,
-            DepartTime = m.Groups["dep"].Value,
+            DepartTime = m.Groups["dep"].Value.Replace(":", ""),
             ArrDate = departDate?.AddDays(offset),
-            ArrTime = m.Groups["arr"].Value,
+            ArrTime = m.Groups["arr"].Value.Replace(":", ""),
         };
 
         var tail = m.Groups["rest"].Value;
@@ -268,7 +295,9 @@ public sealed partial class TravelSkyRtParser : IPnrParser
             tail = tail[..big.Index];
         }
 
-        if (Terminals().Match(tail) is { Success: true } t)
+        var t = Terminals().Match(tail);
+        if (!t.Success) t = BareTerminals().Match(tail);
+        if (t.Success)
         {
             journey.Terminal = t.Groups["raw"].Value.Trim();
             journey.DepartTerminal = TerminalName(t.Groups["dep"].Value);
@@ -295,8 +324,14 @@ public sealed partial class TravelSkyRtParser : IPnrParser
 
     private static void ParseTkne(PnrInfo pnr, string body)
     {
+        if (!body.StartsWith("SSR TKNE", StringComparison.Ordinal)) return;
         var m = Tkne().Match(body);
-        if (!m.Success) return;
+        if (!m.Success)
+        {
+            // 航段部分格式不符时，至少保留票号
+            if (LooseTicket().Match(body) is { Success: true } loose) AddTicket(pnr, loose);
+            return;
+        }
 
         var ticket = AddTicket(pnr, m);
         var segment = new TicketSegment(m.Groups["airline"].Value, m.Groups["route"].Value, m.Groups["flight"].Value);
@@ -382,8 +417,20 @@ public sealed partial class TravelSkyRtParser : IPnrParser
 
     // ---------- 正则 ----------
 
-    [GeneratedRegex(@"^(?<share>\*)?(?<flight>(?=\d?[A-Z])[A-Z0-9]{2}\d{1,4}[A-Z]?)\s+(?<cabin>[A-Z]\d?)\s+(?<date>(?:MO|TU|WE|TH|FR|SA|SU)?\d{2}[A-Z]{3}(?:\d{2})?)\s*(?<from>[A-Z]{3})(?<to>[A-Z]{3})\s+(?<status>[A-Z]{2}\d{0,3})\s+(?<dep>\d{4})\s+(?<arr>\d{4})(?<offset>[+-]\d)?(?<rest>.*)$")]
+    [GeneratedRegex(@"^(?<share>\*)?\s*(?<flight>(?=\d?[A-Z])[A-Z0-9]{2} ?\d{1,4}[A-Z]?)\s+(?<cabin>[A-Z]\d?)\s+(?<date>(?:MO|TU|WE|TH|FR|SA|SU)?\d{2}[A-Z]{3}(?:\d{2})?)\s*(?<from>[A-Z]{3})\s*-?\s*(?<to>[A-Z]{3})\s+(?:(?<status>[A-Z]{2}\d{0,3})\s+)?(?<dep>\d{2}:?\d{2})[\s-]+(?<arr>\d{2}:?\d{2})(?<offset>[+-]\d)?(?<rest>.*)$")]
     private static partial Regex Segment();
+
+    [GeneratedRegex(@"^\*?(?=\d?[A-Z])[A-Z0-9]{2} ?\d{3,4}[A-Z]?(?=\s)")]
+    private static partial Regex FlightLike();
+
+    [GeneratedRegex(@"(?<![A-Z0-9])(?<raw>(?<dep>T\d|--)\s*(?<arr>T\d|--))(?![A-Z0-9])")]
+    private static partial Regex BareTerminals();
+
+    [GeneratedRegex(@"(?<inf>INF\s*)?(?<!\d)(?<number>\d{3}-?\d{10})(?!\d)(?:.*/P(?<p>\d{1,3}))?")]
+    private static partial Regex LooseTicket();
+
+    [GeneratedRegex(@"^\s*>?\s*RT[:\s]*([A-Z0-9]{6})\s*$", RegexOptions.Multiline)]
+    private static partial Regex CommandLocator();
 
     [GeneratedRegex(@"^ARNK\b")]
     private static partial Regex Surface();
@@ -397,10 +444,10 @@ public sealed partial class TravelSkyRtParser : IPnrParser
     [GeneratedRegex(@"^[A-Z]{3}\d{3}$")]
     private static partial Regex Office();
 
-    [GeneratedRegex(@"\s([A-Z0-9]{6})\s*$")]
+    [GeneratedRegex(@"(?:\s|(?<=[^\x00-\x7F]))([A-Z0-9]{6})\s*$")]
     private static partial Regex RecordLocator();
 
-    [GeneratedRegex(@"(?<=^|\s)(\d{1,3})\.")]
+    [GeneratedRegex(@"(?<=^|\s|[^\x00-\x7F]|[A-Z])(\d{1,3})\.")]
     private static partial Regex NameMarker();
 
     [GeneratedRegex(@"(?:\s+|(?<=\P{IsBasicLatin}))CHD$")]
@@ -409,19 +456,19 @@ public sealed partial class TravelSkyRtParser : IPnrParser
     [GeneratedRegex(@"\s+(MR|MRS|MS|MSTR|MISS)$")]
     private static partial Regex Title();
 
-    [GeneratedRegex(@"^XN/IN/(?<name>.+?)(?:\s*INF)?\s*\((?<birth>[A-Z]{3}\d{2})\)\s*/P(?<p>\d+)")]
+    [GeneratedRegex(@"^XN/IN/(?<name>.+?)(?:\s*INF)?\s*\((?<birth>[A-Z]{3}\d{2})\)\s*/P(?<p>\d{1,3})")]
     private static partial Regex XnInfant();
 
-    [GeneratedRegex(@"^SSR INFT\s.*?\d{2}[A-Z]{3}\s+(?<name>[^/\s]+/[^/]+?)\s+(?<birth>\d{2}[A-Z]{3}\d{2})\s*/P(?<p>\d+)")]
+    [GeneratedRegex(@"^SSR INFT\s.*?\d{2}[A-Z]{3}\s+(?<name>[^/\s]+/[^/]+?)\s+(?<birth>\d{2}[A-Z]{3}\d{2})\s*/P(?<p>\d{1,3})")]
     private static partial Regex SsrInfant();
 
-    [GeneratedRegex(@"^SSR FOID\s.*?\b(?<type>NI|PP|ID|CC)(?<number>[A-Z0-9]+)(?:/P(?<p>\d+))?")]
+    [GeneratedRegex(@"^SSR FOID\s.*?\b(?<type>NI|PP|ID|CC)(?<number>[A-Z0-9]+)(?:/P(?<p>\d{1,3}))?")]
     private static partial Regex Foid();
 
     [GeneratedRegex(@"^SSR DOCS\s.*?\s(?<doc>[A-Z]{1,2}/.*)$")]
     private static partial Regex Docs();
 
-    [GeneratedRegex(@"/P(?<p>\d+(?:/P?\d+)*)(?:/S[\d/S-]*)?\s*$")]
+    [GeneratedRegex(@"/P(?<p>\d{1,3}(?:/P?\d{1,3})*)(?:/S[\d/S-]*)?\s*$")]
     private static partial Regex PassengerRef();
 
     [GeneratedRegex(@"\bCTCM(?:\s+[A-Z0-9]{2}\s+[A-Z]{2}\d)?[\s/]*(?<phone>\d{7,15})")]
@@ -437,16 +484,16 @@ public sealed partial class TravelSkyRtParser : IPnrParser
     [GeneratedRegex(@"(?:^|\s)E\s+(?<raw>(?<dep>--|T\d|\d|[A-Z](?=\s|$))\s*(?<arr>--|T\d|\d|[A-Z](?=\s|$))?)")]
     private static partial Regex Terminals();
 
-    [GeneratedRegex(@"^SSR TKNE\s+(?<airline>[A-Z0-9]{2})\s+[A-Z]{2}\d+\s+(?<route>[A-Z]{6})\s+(?<flight>\d{1,4}[A-Z]?)\s+[A-Z]\d{2}[A-Z]{3}\s+(?<inf>INF\s*)?(?<number>\d{3}-?\d{10})(?:/\d)?(?:/P(?<p>\d+))?")]
+    [GeneratedRegex(@"^SSR TKNE\s+(?<airline>[A-Z0-9]{2})\s+[A-Z]{2}\d+\s+(?<route>[A-Z]{6})\s+(?<flight>\d{1,4}[A-Z]?)\s+[A-Z]\d{2}[A-Z]{3}\s+(?<inf>INF\s*)?(?<number>\d{3}-?\d{10})(?:/\d)?(?:/P(?<p>\d{1,3}))?")]
     private static partial Regex Tkne();
 
-    [GeneratedRegex(@"^TN/(?<inf>IN/)?(?<number>\d{3}-?\d{10})(?:-\d{2})?(?:/P(?<p>\d+))?")]
+    [GeneratedRegex(@"^TN/(?<inf>IN/)?(?<number>\d{3}-?\d{10})(?:-\d{2})?(?:/P(?<p>\d{1,3}))?")]
     private static partial Regex Tn();
 
-    [GeneratedRegex(@"^(?:(?<kind>[FSRXA])(?<currency>[A-Z]{3})\s*(?<value>\d+(?:\.\d+)?)|(?<kind>T)(?<currency>[A-Z]{3})\s*(?<value>\d+(?:\.\d+)?)(?<code>[A-Z0-9]{2}))$")]
+    [GeneratedRegex(@"^(?:(?<kind>[FSRXA])(?<currency>[A-Z]{3})\s*(?<value>\d{1,12}(?:\.\d{1,4})?)|(?<kind>T)(?<currency>[A-Z]{3})\s*(?<value>\d{1,12}(?:\.\d{1,4})?)(?<code>[A-Z0-9]{2}))$")]
     private static partial Regex Amount();
 
-    [GeneratedRegex(@"^C(\d+(?:\.\d+)?)$")]
+    [GeneratedRegex(@"^C(\d{1,3}(?:\.\d{1,4})?)$")]
     private static partial Regex Commission();
 
     [GeneratedRegex(@"^P?(?<p>\d{1,2})$")]

@@ -149,6 +149,50 @@ public class TravelSkyRtParserTests
     }
 
     [Fact]
+    public void WarnsInsteadOfGuessingOnUnknownFormats()
+    {
+        const string text = """
+             1.张三2.李四 HX650J
+             3.CZ3571 Q TH24DEC CANSHA RR2
+             4.SSR TKNE CZ HK2 UNKNOWN/P1
+             5.SSR DOCS CZ HK1 UNKNOWN/P1
+             6.TN/UNKNOWN/P1
+            """;
+
+        var pnr = Parser.Parse(text, new DateOnly(2026, 12, 22));
+
+        Assert.Equal(["张三", "李四"], pnr.Person.Select(p => p.Name));
+        Assert.Empty(pnr.Journey);
+        foreach (var item in new[] { "CZ3571", "SSR TKNE", "SSR DOCS", "TN/UNKNOWN" })
+            Assert.Contains(pnr.Warnings, w => w.StartsWith("未能解析") && w.Contains(item));
+    }
+
+    [Theory]
+    // 全角字符
+    [InlineData("１．张三　HX650J\n２．ＣＺ３５７１　Ｑ　ＴＨ２４ＤＥＣ　ＣＡＮＳＨＡ　ＲＲ１　１５００　１７１５　Ｅ　Ｔ２Ｔ２\n３．SSR CTCM CZ HK1 13900000000/P1")]
+    // 整段粘贴成一行
+    [InlineData("1.张三 HX650J 2.CZ3571 Q TH24DEC CANSHA RR1 1500 1715 E T2T2 3.SSR CTCM CZ HK1 13900000000/P1")]
+    // 没有条目序号
+    [InlineData("张三 HX650J\nCZ3571 Q TH24DEC CANSHA RR1 1500 1715 E T2T2\nSSR CTCM CZ HK1 13900000000/P1")]
+    // 小写、航班号/航段带空格、时间带冒号、无 E 标记
+    [InlineData("1.张三 hx650j\n2. cz 3571 q th24dec can sha rr1 15:00 17:15 T2 T2\n3.ssr ctcm cz hk1 13900000000/p1")]
+    // PNR 编码只出现在 RT 指令行，航段无状态码
+    [InlineData(">RT HX650J\n1.张三\n2.CZ3571 Q 24DEC26 CANSHA 1500 1715 E T2T2\n3.OSI CZ CTCM13900000000/P1")]
+    public void ToleratesFormatVariants(string text)
+    {
+        var pnr = Parser.Parse(text, new DateOnly(2026, 12, 22));
+
+        Assert.True(Parser.CanParse(text));
+        Assert.Equal("HX650J", pnr.Code);
+        var person = Assert.Single(pnr.Person);
+        Assert.Equal(("张三", "13900000000"), (person.Name, person.Mobile));
+        var j = Assert.Single(pnr.Journey);
+        Assert.Equal(("CZ3571", "CAN", "SHA", "1500", "1715"), (j.FlightNumber, j.DepartCode, j.ArrCode, j.DepartTime, j.ArrTime));
+        Assert.Equal(new DateTime(2026, 12, 24, 0, 0, 0, DateTimeKind.Utc), j.DepartDate);
+        Assert.Equal(("T2", "T2"), (j.DepartTerminal, j.ArrTerminal));
+    }
+
+    [Fact]
     public void RejoinsWrappedLinesAndPageMarkers()
     {
         var docs = "3.SSR DOCS CA HK1 P/CN/E12345678/CN/01JAN90/F/01JAN30/WANGWANGWANG/XIAOXIAOXI".PadRight(79, 'A');

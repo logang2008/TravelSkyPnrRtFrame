@@ -14,8 +14,12 @@ public static partial class RtTextSplitter
     [GeneratedRegex(@"^\s*[-+]?(?<no>\d{1,3})\.(?!\d{2}(?:/|CN|YQ|\s|$))")]
     private static partial Regex ItemStart();
 
-    [GeneratedRegex(@"(?<=^|\s)(\d{1,3})\.")]
+    [GeneratedRegex(@"(?<=^|\s|[^\x00-\x7F]|[A-Z])(\d{1,2})\.(?!\d)")]
     private static partial Regex InlineNumber();
+
+    // 整段被粘贴成一行时，在可识别的条目序号前断行
+    [GeneratedRegex(@"(?<=\s)(?=\d{1,3}\.\s*(?:(?:SSR|OSI|RMK) |(?:TL|FN|FC|FP|TN|XN)/|ARNK\b|\*?(?=\d?[A-Z])[A-Z0-9]{2}\s?\d{3,4}[A-Z]?\s+[A-Z]\d?\s))")]
+    private static partial Regex EmbeddedItem();
 
     [GeneratedRegex(@"[\x00-\x08\x0B-\x1F\u3000\u00A0\t]")]
     private static partial Regex Blank();
@@ -35,7 +39,7 @@ public static partial class RtTextSplitter
             buffer.Clear();
         }
 
-        foreach (var rawLine in text.ReplaceLineEndings("\n").Split('\n'))
+        foreach (var rawLine in EmbeddedItem().Replace(text.ReplaceLineEndings("\n"), "\n").Split('\n'))
         {
             var line = Blank().Replace(rawLine, " ").TrimEnd();
             if (line.EndsWith(" +", StringComparison.Ordinal)) line = line[..^2].TrimEnd();
@@ -55,16 +59,27 @@ public static partial class RtTextSplitter
                 if (inNames && items.Count > 0 && TravelSkyRtParser.IsNonNameItem(body)) inNames = false;
                 buffer.Append(body);
             }
-            else if (no > 0)
+            else
             {
                 var next = line.TrimStart();
                 var glued = previousLine.Length >= ScreenWidth || previousLine.EndsWith('/') || next.StartsWith('/');
-                if (!glued) buffer.Append(' ');
+                // 序号丢失的条目：按内容识别
+                if (!glued && TravelSkyRtParser.IsNonNameItem(next))
+                {
+                    Flush();
+                    no++;
+                    inNames = false;
+                }
+                else if (no == 0)
+                {
+                    if (!TravelSkyRtParser.IsUnnumberedName(next)) continue;
+                    no = 1;
+                }
+                else if (!glued)
+                {
+                    buffer.Append(' ');
+                }
                 buffer.Append(next);
-            }
-            else
-            {
-                continue;
             }
 
             // 一行内可能有多个乘客序号："1.张三 2.李四"
