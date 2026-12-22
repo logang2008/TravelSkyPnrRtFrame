@@ -239,6 +239,57 @@ public class TravelSkyRtParserTests
             (j.FlightNumber, j.DepartCode, j.ArrCode, DateOnly.FromDateTime(j.DepartDate!.Value), j.DepartTerminal, j.ArrTerminal));
     }
 
+    // 真实样本（已脱敏）：已出票的国内单程
+    [Fact]
+    public void ParsesTicketedDomesticSample()
+    {
+        const string text = """
+            1.张小明 HXYZ12
+            2.HU7614 A SA13SEP PVGPEK RR1 1115 1345 E T2 T2
+            3.SHA/T SHA/T 4000000000/SHANGHAI EXAMPLE AVIATION TRAVEL AGENCY CO.,LTD/ZHANGSAN
+            4.T
+            5.SSR FOID HU HK1 NI110101196205271234/P1
+            6.SSR CKIN HU
+            7.SSR FQTV HU HK1 PVGPEK 7614 A13SEP HU0000000000/P1
+            8.SSR ADTK 1E BY SHA12SEP25/0939 OR CXL HU7614 A13SEP
+            9.SSR TKNE HU HK1 PVGPEK 7614 A13SEP 8800000000001/1/P1
+            10.SSR CTCM HU HK1 13800000001/P1
+            11.OSI HU CTCM13800000002/P1
+            12.OSI HU CTCT13800000003
+            13.RMK CMS/A/**
+            14.RMK TJ SHA396
+            15.RMK CA/MXXXX7
+            16.RMK AUTOMATIC FARE QUOTE
+            17.FN/A/FCNY700.00/SCNY700.00/C0.00/XCNY70.00/TCNY50.00CN/TCNY20.00YQ/ACNY770.00
+            18.TN/880-0000000001/P1
+            19.FP/CASH,CNY
+            20.SHA396
+            """;
+
+        var pnr = Parser.Parse(text, new DateOnly(2026, 12, 22));
+
+        Assert.Equal(("HXYZ12", "SHA396"), (pnr.Code, pnr.OfficeNumber));
+        Assert.Equal(new AirlinePnr("CA", "MXXXX7"), Assert.Single(pnr.AirlineCodes));
+
+        var j = Assert.Single(pnr.Journey);
+        Assert.Equal(("HU7614", "A", "PVG", "PEK", "1115", "1345", "T2", "T2", "RR1"),
+            (j.FlightNumber, j.Combin, j.DepartCode, j.ArrCode, j.DepartTime, j.ArrTime, j.DepartTerminal, j.ArrTerminal, j.Status));
+        Assert.Equal(new DateTime(2025, 9, 13), j.DepartDate);
+
+        var p = Assert.Single(pnr.Person);
+        Assert.Equal(("张小明", PassengerType.Adult, "NI", "110101196205271234", "27MAY62", "M"),
+            (p.Name, p.Type, p.IDType, p.IDNumber, p.Birthday, p.Gender));
+        // SSR CTCM 与 OSI CTCM 号码不同时，取靠后的一条
+        Assert.Equal("13800000002", p.Mobile);
+
+        var price = Assert.Single(pnr.Price!);
+        Assert.Equal((700m, 70m, 770m), (price.Fare!.Value, price.TaxTotal!.Value, price.Total!.Value));
+
+        var ticket = Assert.Single(pnr.TicketNumber!);
+        Assert.Equal(("8800000000001", 1), (ticket.Number, ticket.PersonRPH!.Value));
+        Assert.Empty(pnr.Warnings);
+    }
+
     [Fact]
     public void GroupHeaderIsNotAPassenger()
     {
