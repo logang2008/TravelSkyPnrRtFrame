@@ -36,7 +36,7 @@ netsh http add urlacl url=http://+:5251/ user=Everyone
 
 ## IIS 托管部署（TravelSkyPnrRt.IisHost）
 
-1. 发布 `dotnet publish TravelSkyPnrRt.IisHost -c Release`，把输出目录整个拷到 IIS 站点物理路径
+1. 发布 `dotnet publish TravelSkyPnrRt.IisHost -c Release`；**把输出目录里所有 dll/exe 移进 `bin\` 子目录**（ASP.NET 只从 bin 加载程序集），web.config 留在根目录
 2. 建站点/应用，**应用程序池：.NET Framework v4.0（即 4.x 运行时）+ 集成模式**
 3. 服务器需安装 IIS 的 ASP.NET 4.x 角色（服务器管理器 → Web 服务器 → 应用程序开发 → ASP.NET 4.8），否则会报 ISAPI/CGI 或处理程序映射错误
 4. 配置在 `web.config` 的 `appSettings`：`PnrLog:Mask`、`PnrLog:Directory`、`Swagger:Enabled`；端口/路径由站点绑定决定，`BaseUrl` 不生效
