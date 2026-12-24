@@ -9,8 +9,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TravelSkyPnrRt.Api", "Trave
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TravelSkyPnrRt.Tests", "TravelSkyPnrRt.Tests\TravelSkyPnrRt.Tests.csproj", "{14EF894F-B2EA-4020-A14B-200B4E824607}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TravelSkyPnrRt.Api.Host", "TravelSkyPnrRt.Api.Host\TravelSkyPnrRt.Api.Host.csproj", "{41B5B24A-C792-4422-AED0-F55A7F9C98B7}"
-EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -57,18 +55,6 @@ Global
 		{14EF894F-B2EA-4020-A14B-200B4E824607}.Release|x64.Build.0 = Release|Any CPU
 		{14EF894F-B2EA-4020-A14B-200B4E824607}.Release|x86.ActiveCfg = Release|Any CPU
 		{14EF894F-B2EA-4020-A14B-200B4E824607}.Release|x86.Build.0 = Release|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Debug|x64.Build.0 = Debug|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Debug|x86.Build.0 = Debug|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Release|Any CPU.Build.0 = Release|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Release|x64.ActiveCfg = Release|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Release|x64.Build.0 = Release|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Release|x86.ActiveCfg = Release|Any CPU
-		{41B5B24A-C792-4422-AED0-F55A7F9C98B7}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -71,7 +71,7 @@ public sealed class Startup
         return candidates.FirstOrDefault(System.IO.File.Exists);
     }
 
-    /// <summary>IIS 托管入口。由 web.config 的 owin:AppStartup 指向。</summary>
+    /// <summary>OWIN 启动入口。自托管（WebApp.Start）与 IIS（owin:AppStartup）都经由此处。</summary>
     public void Configuration(IAppBuilder app) => Setup(app);
 
     private static void Setup(IAppBuilder app)

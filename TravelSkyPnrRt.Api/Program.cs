@@ -1,20 +1,19 @@
 using System;
+using System.Configuration;
 using System.Linq;
 using Microsoft.Owin.Hosting;
-using TravelSkyPnrRt.Api;
 
-namespace TravelSkyPnrRt.Api.Host;
+namespace TravelSkyPnrRt.Api;
 
-/// <summary>控制台自托管入口。启动参数：BaseUrl（可选，默认取 App.config 的 BaseUrl 或 http://localhost:5251）。</summary>
+/// <summary>控制台自托管入口。</summary>
 public static class Program
 {
     public static int Main(string[] args)
     {
         var baseUrl = args.FirstOrDefault(a => !a.StartsWith("--"))
-                      ?? System.Configuration.ConfigurationManager.AppSettings["BaseUrl"]
+                      ?? ConfigurationManager.AppSettings["BaseUrl"]
                       ?? "http://localhost:5251";
-
-        TravelSkyPnrRt.Api.Logging.PnrLogging.Configure(Startup.ReadLogDirectory());
+        Logging.PnrLogging.Configure(Startup.ReadLogDirectory());
 
         using (WebApp.Start<Startup>(baseUrl))
         {
@@ -33,7 +32,6 @@ public static class Program
             Console.WriteLine("Press Enter to exit.");
             Console.ReadLine();
         }
-
         return 0;
     }
 }

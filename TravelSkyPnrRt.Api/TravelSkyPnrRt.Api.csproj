@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
-    <OutputType>Library</OutputType>
+    <OutputType>Exe</OutputType>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -14,10 +14,10 @@
   <ItemGroup>
     <!-- 在 Linux/CI 上编译 .NET Framework 4.8 需要引用程序集包 -->
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
-    <!-- Web API 2 的 OWIN 桥接（System.Web.Http.Owin，IIS 托管必需） -->
+    <!-- Web API 2 核心 + OWIN 桥接 -->
     <PackageReference Include="Microsoft.AspNet.WebApi.Owin" Version="5.3.0" />
-    <!-- IIS 托管宿主（Web 项目部署用） -->
-    <PackageReference Include="Microsoft.Owin.Host.SystemWeb" Version="4.2.2" />
+    <!-- 自托管宿主（HttpListener），本地调试/服务化直接运行 -->
+    <PackageReference Include="Microsoft.Owin.SelfHost" Version="4.2.2" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="Serilog" Version="4.3.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
@@ -29,8 +29,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- IIS 托管：web.config 随项目走 -->
-    <None Include="web.config" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 自托管配置 App.config 随项目走 -->
+    <None Include="App.config" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
