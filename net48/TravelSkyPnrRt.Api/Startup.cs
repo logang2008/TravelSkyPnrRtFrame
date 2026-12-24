@@ -54,7 +54,13 @@ public sealed class Startup
         swagger.ResolveConflictingActions(desc => desc.First());
     }
 
-    public void Configuration(IAppBuilder app)
+    /// <summary>OWIN 自托管入口（HttpListener）。读取 App.config 的 appSettings。</summary>
+    public void Configuration(IAppBuilder app) => Setup(app);
+
+    /// <summary>IIS 托管入口。web.config 的 appSettings 与 App.config 同名，读取逻辑相同。</summary>
+    public static void ConfigurationForIis(IAppBuilder app) => Setup(app);
+
+    private static void Setup(IAppBuilder app)
     {
         var mask = ReadAppSetting("PnrLog:Mask", defaultValue: true);
         var swagger = ReadAppSetting("Swagger:Enabled", defaultValue: true);

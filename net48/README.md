@@ -8,6 +8,7 @@
 |---|---|
 | `TravelSkyPnrRt.Core` | PNR 解析核心（纯 C# 字符串处理），与 UI 无关，可被任何 net40+ 程序引用 |
 | `TravelSkyPnrRt.Api` | OWIN 自托管 Web API 2（Kestrel → Microsoft.Owin.SelfHost + HttpListener），控制台程序 |
+| `TravelSkyPnrRt.IisHost` | **IIS 托管入口**（Microsoft.Owin.Host.SystemWeb + web.config），复用 Api 的 Startup |
 | `TravelSkyPnrRt.Tests` | NUnitLite 测试（解析回归 + 日志/脱敏），`mono` 或 Windows 上直接运行 |
 
 ## 构建
@@ -32,6 +33,14 @@ TravelSkyPnrRt.Api.exe http://localhost:8080
 ```bat
 netsh http add urlacl url=http://+:5251/ user=Everyone
 ```
+
+## IIS 托管部署（TravelSkyPnrRt.IisHost）
+
+1. 发布 `dotnet publish TravelSkyPnrRt.IisHost -c Release`，把输出目录整个拷到 IIS 站点物理路径
+2. 建站点/应用，**应用程序池：.NET Framework v4.0（即 4.x 运行时）+ 集成模式**
+3. 服务器需安装 IIS 的 ASP.NET 4.x 角色（服务器管理器 → Web 服务器 → 应用程序开发 → ASP.NET 4.8），否则会报 ISAPI/CGI 或处理程序映射错误
+4. 配置在 `web.config` 的 `appSettings`：`PnrLog:Mask`、`PnrLog:Directory`、`Swagger:Enabled`；端口/路径由站点绑定决定，`BaseUrl` 不生效
+5. 访问 `http://<站点>/swagger/ui/index`；若站点挂在子应用路径下，UI 地址为 `http://<站点>/<子路径>/swagger/ui/index`
 
 ## 接口（与主分支一致）
 
