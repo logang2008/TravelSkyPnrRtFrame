@@ -1,3 +1,6 @@
+using System;
+using System.Configuration;
+using System.IO;
 using Serilog;
 using Serilog.Events;
 using Serilog.Filters;
@@ -12,15 +15,15 @@ public static class PnrLogging
 
     private const string Template = "===== {Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] ====={NewLine}{Message:lj}{NewLine}{Exception}";
 
-    public static void Configure(HostBuilderContext context, LoggerConfiguration logger)
+    /// <summary>配置 Serilog。logDirectory 为空时取程序集目录下的 logs 子目录。</summary>
+    public static void Configure(string logDirectory)
     {
-        var directory = Path.Combine(
-            context.HostingEnvironment.ContentRootPath,
-            context.Configuration["PnrLog:Directory"] ?? "logs");
+        var directory = logDirectory;
+        if (string.IsNullOrEmpty(directory))
+            directory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logs");
 
-        logger
+        Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Information()
-            .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
             .Enrich.FromLogContext()
             // 报文内容只写文件，不打到控制台
             .WriteTo.Logger(l => l.Filter.ByExcluding(e => e.Properties.ContainsKey(Kind)).WriteTo.Console())
@@ -30,10 +33,11 @@ public static class PnrLogging
                 l.Filter.ByIncludingOnly(Matching.WithProperty(Kind, "response")), directory, "response"))
             // 错误日志同时收集框架自身的告警和异常
             .WriteTo.Logger(l => WriteToFile(
-                l.Filter.ByIncludingOnly(e => e.Level >= LogEventLevel.Warning), directory, "error"));
+                l.Filter.ByIncludingOnly(e => e.Level >= LogEventLevel.Warning), directory, "error"))
+            .CreateLogger();
     }
 
-    private static void WriteToFile(LoggerConfiguration logger, string directory, string name) =>
+    private static LoggerConfiguration WriteToFile(LoggerConfiguration logger, string directory, string name) =>
         logger.WriteTo.File(
             Path.Combine(directory, $"{name}-.log"),
             outputTemplate: Template,

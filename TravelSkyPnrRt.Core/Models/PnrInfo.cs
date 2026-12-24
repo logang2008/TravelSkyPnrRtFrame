@@ -1,6 +1,8 @@
-using System.Text.Json.Serialization;
+using System;
+using System.Collections.Generic;
+using System.Runtime.Serialization;
 
-namespace TravelSkyPnrRt.Api.Models;
+namespace TravelSkyPnrRt.Core.Models;
 
 /// <summary>PNR 来源系统（GDS）。</summary>
 public enum GdsType
@@ -21,11 +23,11 @@ public enum GdsType
 public enum PassengerType
 {
     /// <summary>成人。</summary>
-    [JsonStringEnumMemberName("成人")] Adult,
+    [EnumMember(Value = "成人")] Adult,
     /// <summary>儿童：姓名带 CHD 后缀，或有 SSR CHLD。</summary>
-    [JsonStringEnumMemberName("儿童")] Child,
+    [EnumMember(Value = "儿童")] Child,
     /// <summary>婴儿：来自 XN/IN、SSR INFT 或性别为 MI/FI 的 SSR DOCS。</summary>
-    [JsonStringEnumMemberName("婴儿")] Infant,
+    [EnumMember(Value = "婴儿")] Infant,
 }
 
 /// <summary>字段块类型，即 RT 原文中一个序号条目的类别。</summary>
@@ -65,7 +67,7 @@ public sealed class PnrInfo
     public string? Code { get; set; }
 
     /// <summary>航空公司大编码，可能有多家航司。</summary>
-    public List<AirlinePnr> AirlineCodes { get; } = [];
+    public List<AirlinePnr> AirlineCodes { get; } = new List<AirlinePnr>();
 
     /// <summary>出票部门 Office 号：城市三字码加 3 位数字，如 PEK000。</summary>
     public string? OfficeNumber { get; set; }
@@ -77,10 +79,10 @@ public sealed class PnrInfo
     public bool IsUATP { get; set; }
 
     /// <summary>航段列表，按原文顺序。</summary>
-    public List<Journey> Journey { get; } = [];
+    public List<Journey> Journey { get; } = new List<Journey>();
 
     /// <summary>乘客列表，含婴儿。</summary>
-    public List<Person> Person { get; } = [];
+    public List<Person> Person { get; } = new List<Person>();
 
     /// <summary>票价列表（成人、儿童、婴儿可能各一条）；原文没有运价时为 null。</summary>
     public List<Price>? Price { get; set; }
@@ -92,10 +94,10 @@ public sealed class PnrInfo
     public List<TicketNumber>? TicketNumber { get; set; }
 
     /// <summary>原文按序号切分出的字段块。</summary>
-    public List<PnrBlock> Blocks { get; } = [];
+    public List<PnrBlock> Blocks { get; } = new List<PnrBlock>();
 
     /// <summary>解析告警（未能解析、无法关联、缺少信息等），调用方应检查。</summary>
-    public List<string> Warnings { get; } = [];
+    public List<string> Warnings { get; } = new List<string>();
 }
 
 /// <summary>航空公司大编码。</summary>
@@ -108,6 +110,14 @@ public sealed record AirlinePnr(string Airline, string Code);
 /// <param name="Type">条目类别。</param>
 /// <param name="Text">去掉序号、合并折行后的内容（已转半角、大写）。</param>
 public sealed record PnrBlock(int ItemNo, BlockType Type, string Text);
+
+/// <summary>航段日期输出为 DateOnly 风格（yyyy-MM-dd）。</summary>
+public sealed class DateOnlyConverter : Newtonsoft.Json.Converters.IsoDateTimeConverter
+{
+    public const string DateOnlyFormat = "yyyy-MM-dd";
+
+    public DateOnlyConverter() => DateTimeFormat = DateOnlyFormat;
+}
 
 /// <summary>航段。</summary>
 public sealed class Journey
@@ -122,12 +132,14 @@ public sealed class Journey
     public string? Combin { get; set; }
 
     /// <summary>起飞日期。原文无年份时按星期和参考日期推断。</summary>
+    [Newtonsoft.Json.JsonConverter(typeof(DateOnlyConverter))]
     public DateTime? DepartDate { get; set; }
 
     /// <summary>起飞时间（当地时间），HHmm。</summary>
     public string? DepartTime { get; set; }
 
     /// <summary>到达日期，已按 +1、-1 跨天标记换算。</summary>
+    [Newtonsoft.Json.JsonConverter(typeof(DateOnlyConverter))]
     public DateTime? ArrDate { get; set; }
 
     /// <summary>到达时间（当地时间），HHmm。</summary>
@@ -192,7 +204,7 @@ public sealed class Person
     public string? Mobile { get; set; }
 
     /// <summary>该乘客持有的票号（已去重）；未出票时为空。</summary>
-    public List<string> TicketNumbers { get; } = [];
+    public List<string> TicketNumbers { get; } = new List<string>();
 }
 
 /// <summary>运价（FN 项）。金额缺失时为 null。</summary>
@@ -202,7 +214,7 @@ public sealed class Price
     public PassengerType Type { get; set; }
 
     /// <summary>适用的乘客序号；原文未指明时为空。</summary>
-    public List<int> PersonRPH { get; } = [];
+    public List<int> PersonRPH { get; } = new List<int>();
 
     /// <summary>币种，如 CNY。</summary>
     public string? Currency { get; set; }
@@ -220,7 +232,7 @@ public sealed class Price
     public decimal? TaxTotal { get; set; }
 
     /// <summary>税费明细，如 CN（机建）、YQ（燃油）。</summary>
-    public List<TaxItem> Taxes { get; } = [];
+    public List<TaxItem> Taxes { get; } = new List<TaxItem>();
 
     /// <summary>总价 (ACNY)。</summary>
     public decimal? Total { get; set; }
@@ -275,7 +287,7 @@ public sealed class TicketNumber
     public bool IsInfant { get; set; }
 
     /// <summary>使用该票号的航段。</summary>
-    public List<TicketSegment> Segments { get; } = [];
+    public List<TicketSegment> Segments { get; } = new List<TicketSegment>();
 }
 
 /// <summary>票号对应的航段（来自 SSR TKNE）。</summary>

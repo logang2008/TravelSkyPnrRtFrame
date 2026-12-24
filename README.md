@@ -1,36 +1,73 @@
-# TravelSkyPnrRt
+# TravelSkyPnrRt（net48 移植版）
 
-基于 .NET 10 的 PNR 解析 API。当前支持 **中航信 RT**；Amadeus / Sabre / Galileo 预留了 `IPnrParser` 接口，尚未实现。
+面向 **Windows Server 2008 R2** 的 .NET Framework 4.8 移植版。主分支的 .NET 10 版本无法在 2008 R2 上运行，本分支把解析核心与 API 全部降级到 net48，行为与主分支保持一致。
+
+## 结构
+
+| 项目 | 说明 |
+|---|---|
+| `TravelSkyPnrRt.Core` | PNR 解析核心（纯 C# 字符串处理），与 UI 无关，可被任何 net40+ 程序引用 |
+| `TravelSkyPnrRt.Api` | OWIN Web API 2：既可自托管（exe），也可放 IIS（web.config + Owin.SystemWeb） |
+| `TravelSkyPnrRt.Tests` | NUnitLite 测试（解析回归 + 日志/脱敏），`mono` 或 Windows 上直接运行 |
+
+## 构建
+
+```bash
+dotnet build TravelSkyPnrRt.Api        # 需要 .NET SDK（仅用于编译，运行不需要）
+```
+
+在 Windows 上也可以用 Visual Studio / msbuild 构建。
 
 ## 运行
 
 ```bash
-dotnet run --project TravelSkyPnrRt.Api
-dotnet test
+TravelSkyPnrRt.Api.exe            # 默认监听 http://localhost:5251，见 App.config
+TravelSkyPnrRt.Api.exe http://localhost:8080
 ```
 
-## 接口
+部署为 Windows 服务：用 NSSM 或 `sc create ... binPath=` 把 exe 注册成服务即可（程序是控制台程序，服务化由外部工具完成）。
+
+**注意**：监听非 `localhost` 的地址需要在 Windows 上执行一次：
+
+```bat
+netsh http add urlacl url=http://+:5251/ user=Everyone
+```
+
+## IIS 托管部署（Api 项目直接发布）
+
+1. VS 里发布 `TravelSkyPnrRt.Api`（或 `dotnet publish TravelSkyPnrRt.Api -c Release`）；**把输出目录里所有 dll/exe 移进 `bin\` 子目录**（ASP.NET 只从 bin 加载程序集），web.config 留在根目录
+2. 建站点/应用，**应用程序池：.NET Framework v4.0（即 4.x 运行时）+ 集成模式**（IIS Express 调试同理）
+3. 服务器需安装 IIS 的 ASP.NET 4.x 角色（服务器管理器 → Web 服务器 → 应用程序开发 → ASP.NET 4.8），否则会报 ISAPI/CGI 或处理程序映射错误
+4. 配置在 `web.config` 的 `appSettings`：`PnrLog:Mask`、`PnrLog:Directory`、`Swagger:Enabled`；端口/路径由站点绑定决定，`BaseUrl` 不生效
+5. 访问 `http://<站点>/swagger/ui/index`；若站点挂在子应用路径下，UI 地址为 `http://<站点>/<子路径>/swagger/ui/index`
+
+### IIS 与自托管的区别
+
+| | IIS 托管（web.config） | 自托管（exe） |
+|---|---|---|
+| 部署 | 拷到 IIS 站点目录 | 双击 exe / NSSM 服务 |
+| 端口 | 站点绑定 | App.config 的 `BaseUrl` |
+| 入口 | `owin:AppStartup` 指向 Api.Startup | Program.Main |
+| 控制台 | 无 | 有 |
+
+## 接口（与主分支一致）
 
 | 接口 | 请求体 |
 |------|--------|
 | `POST /api/pnr/parse` | JSON：`{"text": "...", "source": "Auto", "referenceDate": "2026-12-22"}`（后两项可省略） |
 | `POST /api/pnr/parse/text` | `text/plain`，直接粘贴 RT 原文 |
 
-```bash
-curl -H "Content-Type: text/plain; charset=utf-8" --data-binary @rt.txt http://localhost:<端口>/api/pnr/parse/text
-```
-
 状态码：400 文本为空，413 超过 50,000 字符，422 无法识别格式，501 指定的 GDS 尚未实现。
 
-手机号：`SSR CTCM` 优先，没有时取 `OSI CTCM`。
+返回 JSON：`Source`、`Code`、`AirlineCodes`、`OfficeNumber`、`TicketingTimeLimit`、`IsUATP`、`Journey`、`Person`、`Price`、`FareQuotes`、`TicketNumber`、`Blocks`、`Warnings`。枚举（`PassengerType` 等）以中文输出。**调用方应检查 `Warnings`。**
 
 ## Swagger
 
-启动后访问 `http://localhost:<端口>/swagger`。关闭：配置 `Swagger:Enabled=false`。
+启动后访问 `http://localhost:<端口>/swagger/ui/index`（注意：net48 版 UI 地址与 .NET 10 版不同，文档 JSON 为 `/swagger/docs/v1`）。关闭：`App.config` 中 `Swagger:Enabled=false`。
 
 ## 日志
 
-`/api` 请求写入 `logs/`（相对项目目录），按天滚动，单文件 50MB，最多保留 30 个：
+`logs/` 目录（`App.config` 的 `PnrLog:Directory` 可改），按天滚动，单文件 50MB，最多 30 个：
 
 | 文件 | 内容 |
 |------|------|
@@ -38,33 +75,22 @@ curl -H "Content-Type: text/plain; charset=utf-8" --data-binary @rt.txt http://l
 | `response-日期.log` | 状态码、耗时、返回 JSON |
 | `error-日期.log` | 异常、4xx/5xx、解析告警（附原文） |
 
-同一请求用 `RequestId` 关联。**排查解析问题时，把 `error` 日志里的原文发来即可。**
+`PnrLog:Mask`（默认 `true`）把 6 位以上连续数字除前 3 位外置 0。
 
-配置项：`PnrLog:Directory` 改目录；`PnrLog:Mask`（默认 `true`）把 6 位以上连续数字（证件号、手机号、票号）除前 3 位外置 0。**姓名及字母数字混合的短号码不脱敏**，请控制日志访问权限。
+## 与主分支（.NET 10）的差异
 
-## 返回字段
+- 运行时：ASP.NET Core 最小 API → **ASP.NET Web API 2 + OWIN 自托管（HttpListener）**
+- JSON：System.Text.Json → **Newtonsoft.Json**（属性名仍为 PascalCase，枚举中文用 `[EnumMember]`）
+- 日志中间件：ASP.NET Core 中间件 → **DelegatingHandler**（自托管与内存服务器均可复用）
+- `DateOnly`/`TimeOnly` → `DateTime`（`IPnrParser.Parse` 的参考日期参数改为当天 00:00 的 `DateTime`）
+- `GeneratedRegex` → 普通 `Regex` 常量；records/switch 表达式等语言特性经 LangVersion=latest 保留
+- Swagger：Swashbuckle 10 → **Swashbuckle.Core 5.6**（UI 地址为 `/swagger/ui/index`）
 
-| 字段 | 内容 |
-|------|------|
-| `Code` / `AirlineCodes` / `OfficeNumber` / `TicketingTimeLimit` | PNR 编码、航司大编码、Office 号、出票时限（TL 项） |
-| `Journey` | `RPH`、`FlightNumber`、`Combin`（舱位）、`DepartDate/Time`、`ArrDate/Time`、`DepartCode`、`ArrCode`、`Terminal`（原文）、`DepartTerminal`、`ArrTerminal`、`Status`、`IsCodeShare` |
-| `Person` | `RPH`、`Name`、`Type`（成人/儿童/婴儿）、`IDType`、`IDNumber`、`IDIssue`、`Nationality`、`Birthday`、`Gender`、`Expired`、`Mobile`（优先 SSR CTCM）、`TicketNumbers` |
-| `Price` | FN 项：票面价、实收价、代理费率、税费明细（CN 机建 / YQ 燃油）、总价；无则 `null` |
-| `TicketNumber` | 票号（多航段及 TKNE/TN 重复自动去重）、乘客序号、航段；无则 `null` |
-| `FareQuotes` | 与 RT 一起粘贴的 `PAT:A` 运价方案：序号、乘客类型（`*CH` 儿童 / `*IN` 婴儿）、运价基础、票面价、`Tax`、`YQ`、总价；方案互为备选；无则 `null` |
-| `Blocks` | 原文按序号切分的字段块（类型 + 原文） |
-| `Warnings` | 未能解析或关联的内容 |
+## 测试
 
-## 容错
-
-支持全角字符、大小写混用、整段粘贴成一行、缺少条目序号、姓名连写、折行与翻页符、航班号/航段内带空格、时间带冒号、无 `E` 航站楼标记等写法；以及终端控制符残留、序号单独成行、出发航站楼留空（`E      N1`）、团队记录、`SSR CHLD`、一个手机号挂多位乘客、字段不全的 DOCS、连续客票号（`-01`/`/03`）和 UATP 支付（`isUATP`）。
-
-RT 写法无法穷尽：识别出类型但解析不了的内容会记入 `Warnings`（`未能解析: …`），原文保留在 `Blocks`。**调用方应检查 `Warnings`**；遇到新写法，请脱敏后加入测试用例再调整规则。
-
-## 说明
-
-- RT 航段不带年份：按星期匹配 `referenceDate`（缺省今天）附近的年份。
-- 身份证 (`SSR FOID ... NI`) 会自动推出生日和性别。
-- 返回内容含证件号、手机号等个人信息；本 API 不含鉴权，公网部署前请自行添加。
-
-参考：[xiongdashan/travelskypnr](https://github.com/xiongdashan/travelskypnr)
+```bash
+# Linux（CI）：需要 mono
+mono TravelSkyPnrRt.Tests.exe
+# Windows：直接运行
+TravelSkyPnrRt.Tests.exe
+```

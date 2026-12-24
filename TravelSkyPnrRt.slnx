@@ -1,4 +1,0 @@
-<Solution>
-  <Project Path="TravelSkyPnrRt.Api/TravelSkyPnrRt.Api.csproj" />
-  <Project Path="TravelSkyPnrRt.Tests/TravelSkyPnrRt.Tests.csproj" />
-</Solution>
