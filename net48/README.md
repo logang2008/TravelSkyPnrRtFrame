@@ -44,6 +44,10 @@ netsh http add urlacl url=http://+:5251/ user=Everyone
 
 返回 JSON：`Source`、`Code`、`AirlineCodes`、`OfficeNumber`、`TicketingTimeLimit`、`IsUATP`、`Journey`、`Person`、`Price`、`FareQuotes`、`TicketNumber`、`Blocks`、`Warnings`。枚举（`PassengerType` 等）以中文输出。**调用方应检查 `Warnings`。**
 
+## Swagger
+
+启动后访问 `http://localhost:<端口>/swagger/ui/index`（注意：net48 版 UI 地址与 .NET 10 版不同，文档 JSON 为 `/swagger/docs/v1`）。关闭：`App.config` 中 `Swagger:Enabled=false`。
+
 ## 日志
 
 `logs/` 目录（`App.config` 的 `PnrLog:Directory` 可改），按天滚动，单文件 50MB，最多 30 个：
@@ -63,7 +67,7 @@ netsh http add urlacl url=http://+:5251/ user=Everyone
 - 日志中间件：ASP.NET Core 中间件 → **DelegatingHandler**（自托管与内存服务器均可复用）
 - `DateOnly`/`TimeOnly` → `DateTime`（`IPnrParser.Parse` 的参考日期参数改为当天 00:00 的 `DateTime`）
 - `GeneratedRegex` → 普通 `Regex` 常量；records/switch 表达式等语言特性经 LangVersion=latest 保留
-- **Swagger 界面暂未提供**（Swashbuckle 对 Web API 2 的支持过旧）；接口文档见本 README
+- Swagger：Swashbuckle 10 → **Swashbuckle.Core 5.6**（UI 地址为 `/swagger/ui/index`）
 
 ## 测试
 

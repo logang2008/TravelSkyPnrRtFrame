@@ -1,5 +1,6 @@
 using System;
 using System.Configuration;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Web.Http;
@@ -8,6 +9,7 @@ using System.Web.Http.Dispatcher;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Serialization;
 using Owin;
+using Swashbuckle.Application;
 using TravelSkyPnrRt.Api.Logging;
 using TravelSkyPnrRt.Core.Models;
 using TravelSkyPnrRt.Core.Parsing;
@@ -20,7 +22,7 @@ public sealed class Startup
 {
     public const int MaxTextLength = 50_000;
 
-    public static HttpConfiguration CreateConfiguration(bool mask, IPnrParser? parser = null)
+    public static HttpConfiguration CreateConfiguration(bool mask, IPnrParser? parser = null, bool swaggerEnabled = true)
     {
         var config = new HttpConfiguration();
         config.MapHttpAttributeRoutes();
@@ -32,14 +34,32 @@ public sealed class Startup
 
         config.Services.Replace(typeof(IHttpControllerActivator), new ParserActivator(parser ?? new TravelSkyRtParser()));
         config.MessageHandlers.Add(new PnrLoggingHandler(mask));
+
+        if (swaggerEnabled)
+        {
+            config
+                .EnableSwagger(ConfigureSwagger)
+                .EnableSwaggerUi();
+        }
         return config;
+    }
+
+    private static void ConfigureSwagger(SwaggerDocsConfig swagger)
+    {
+        swagger.SingleApiVersion("v1", "TravelSkyPnrRt API")
+            .Description("PNR 解析接口（目前支持中航信 RT）。net48 版 UI 地址为 /swagger/ui/index");
+        swagger.IncludeXmlComments(
+            System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TravelSkyPnrRt.Api.xml"));
+        swagger.OperationFilter<Swagger.PlainTextBodyFilter>();
+        swagger.ResolveConflictingActions(desc => desc.First());
     }
 
     public void Configuration(IAppBuilder app)
     {
         var mask = ReadAppSetting("PnrLog:Mask", defaultValue: true);
+        var swagger = ReadAppSetting("Swagger:Enabled", defaultValue: true);
         var parser = new TravelSkyRtParser();
-        var config = CreateConfiguration(mask, parser);
+        var config = CreateConfiguration(mask, parser, swagger);
         app.UseWebApi(config);
     }
 
