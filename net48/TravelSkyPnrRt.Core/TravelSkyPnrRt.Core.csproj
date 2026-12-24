@@ -11,6 +11,8 @@
   <ItemGroup>
     <!-- 在 Linux/CI 上编译 .NET Framework 4.8 需要引用程序集包 -->
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <!-- Journey 日期序列化为 DateOnly 风格（yyyy-MM-dd） -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 
 </Project>

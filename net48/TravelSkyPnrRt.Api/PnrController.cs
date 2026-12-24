@@ -39,8 +39,22 @@ public sealed class PnrController : ApiController
     [HttpPost, Route("api/pnr/parse/text")]
     public async Task<IHttpActionResult> ParseText()
     {
-        var text = await Request.Content.ReadAsStringAsync();
-        return Execute(text, GdsType.Auto, null);
+        // 与主分支一致：最多读取 MaxTextLength+1 字符，防止超大报文占用内存
+        var stream = await Request.Content.ReadAsStreamAsync();
+        var buffer = new char[Startup.MaxTextLength + 1];
+        var total = 0;
+        var readBuffer = new char[8192];
+        using (var reader = new System.IO.StreamReader(stream, System.Text.Encoding.UTF8))
+        {
+            while (total < buffer.Length)
+            {
+                var read = reader.Read(readBuffer, 0, Math.Min(readBuffer.Length, buffer.Length - total));
+                if (read == 0) break;
+                Array.Copy(readBuffer, 0, buffer, total, read);
+                total += read;
+            }
+        }
+        return Execute(new string(buffer, 0, total), GdsType.Auto, null);
     }
 
     private IHttpActionResult Execute(string? text, GdsType source, DateTime? referenceDate)

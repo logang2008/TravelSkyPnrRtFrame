@@ -111,6 +111,14 @@ public sealed record AirlinePnr(string Airline, string Code);
 /// <param name="Text">去掉序号、合并折行后的内容（已转半角、大写）。</param>
 public sealed record PnrBlock(int ItemNo, BlockType Type, string Text);
 
+/// <summary>航段日期输出为 DateOnly 风格（yyyy-MM-dd）。</summary>
+public sealed class DateOnlyConverter : Newtonsoft.Json.Converters.IsoDateTimeConverter
+{
+    public const string DateOnlyFormat = "yyyy-MM-dd";
+
+    public DateOnlyConverter() => DateTimeFormat = DateOnlyFormat;
+}
+
 /// <summary>航段。</summary>
 public sealed class Journey
 {
@@ -124,12 +132,14 @@ public sealed class Journey
     public string? Combin { get; set; }
 
     /// <summary>起飞日期。原文无年份时按星期和参考日期推断。</summary>
+    [Newtonsoft.Json.JsonConverter(typeof(DateOnlyConverter))]
     public DateTime? DepartDate { get; set; }
 
     /// <summary>起飞时间（当地时间），HHmm。</summary>
     public string? DepartTime { get; set; }
 
     /// <summary>到达日期，已按 +1、-1 跨天标记换算。</summary>
+    [Newtonsoft.Json.JsonConverter(typeof(DateOnlyConverter))]
     public DateTime? ArrDate { get; set; }
 
     /// <summary>到达时间（当地时间），HHmm。</summary>
