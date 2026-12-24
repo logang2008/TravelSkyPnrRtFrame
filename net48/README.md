@@ -7,8 +7,7 @@
 | 项目 | 说明 |
 |---|---|
 | `TravelSkyPnrRt.Core` | PNR 解析核心（纯 C# 字符串处理），与 UI 无关，可被任何 net40+ 程序引用 |
-| `TravelSkyPnrRt.Api` | OWIN 自托管 Web API 2（Kestrel → Microsoft.Owin.SelfHost + HttpListener），控制台程序 |
-| `TravelSkyPnrRt.IisHost` | **IIS 托管入口**（Microsoft.Owin.Host.SystemWeb + web.config），复用 Api 的 Startup |
+| `TravelSkyPnrRt.Api` | OWIN Web API 2：既可自托管（exe），也可放 IIS（web.config + Owin.SystemWeb） |
 | `TravelSkyPnrRt.Tests` | NUnitLite 测试（解析回归 + 日志/脱敏），`mono` 或 Windows 上直接运行 |
 
 ## 构建
@@ -34,13 +33,22 @@ TravelSkyPnrRt.Api.exe http://localhost:8080
 netsh http add urlacl url=http://+:5251/ user=Everyone
 ```
 
-## IIS 托管部署（TravelSkyPnrRt.IisHost）
+## IIS 托管部署（Api 项目直接发布）
 
-1. 发布 `dotnet publish TravelSkyPnrRt.IisHost -c Release`；**把输出目录里所有 dll/exe 移进 `bin\` 子目录**（ASP.NET 只从 bin 加载程序集），web.config 留在根目录
-2. 建站点/应用，**应用程序池：.NET Framework v4.0（即 4.x 运行时）+ 集成模式**
+1. VS 里发布 `TravelSkyPnrRt.Api`（或 `dotnet publish TravelSkyPnrRt.Api -c Release`）；**把输出目录里所有 dll/exe 移进 `bin\` 子目录**（ASP.NET 只从 bin 加载程序集），web.config 留在根目录
+2. 建站点/应用，**应用程序池：.NET Framework v4.0（即 4.x 运行时）+ 集成模式**（IIS Express 调试同理）
 3. 服务器需安装 IIS 的 ASP.NET 4.x 角色（服务器管理器 → Web 服务器 → 应用程序开发 → ASP.NET 4.8），否则会报 ISAPI/CGI 或处理程序映射错误
 4. 配置在 `web.config` 的 `appSettings`：`PnrLog:Mask`、`PnrLog:Directory`、`Swagger:Enabled`；端口/路径由站点绑定决定，`BaseUrl` 不生效
 5. 访问 `http://<站点>/swagger/ui/index`；若站点挂在子应用路径下，UI 地址为 `http://<站点>/<子路径>/swagger/ui/index`
+
+### IIS 与自托管的区别
+
+| | IIS 托管（web.config） | 自托管（exe） |
+|---|---|---|
+| 部署 | 拷到 IIS 站点目录 | 双击 exe / NSSM 服务 |
+| 端口 | 站点绑定 | App.config 的 `BaseUrl` |
+| 入口 | `owin:AppStartup` 指向 Api.Startup | Program.Main |
+| 控制台 | 无 | 有 |
 
 ## 接口（与主分支一致）
 

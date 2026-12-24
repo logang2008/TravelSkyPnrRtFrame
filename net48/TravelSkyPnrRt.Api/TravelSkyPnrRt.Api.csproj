@@ -16,6 +16,8 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="Microsoft.AspNet.WebApi.OwinSelfHost" Version="5.3.0" />
     <PackageReference Include="Microsoft.Owin.SelfHost" Version="4.2.2" />
+    <!-- IIS 托管宿主（普通 Web 项目部署用）；自托管时此 dll 闲置不干扰 -->
+    <PackageReference Include="Microsoft.Owin.Host.SystemWeb" Version="4.2.2" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="Serilog" Version="4.2.2" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
@@ -24,6 +26,11 @@
     <PackageReference Include="Swashbuckle.Core" Version="5.6.0" />
     <Reference Include="System.Configuration" />
     <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- IIS 托管：web.config 随项目走 -->
+    <None Include="web.config" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
