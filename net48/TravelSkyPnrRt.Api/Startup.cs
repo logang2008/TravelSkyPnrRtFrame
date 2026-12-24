@@ -60,6 +60,19 @@ public sealed class Startup
         var swagger = ReadAppSetting("Swagger:Enabled", defaultValue: true);
         var parser = new TravelSkyRtParser();
         var config = CreateConfiguration(mask, parser, swagger);
+
+        // 兼容 .NET 10 版的 Swagger 地址：/swagger、/swagger/index.html 跳转到 net48 版 UI
+        app.Use(async (context, next) =>
+        {
+            var path = context.Request.Path.Value?.TrimEnd('/') ?? "";
+            if (swagger && (path == "/swagger" || path == "/swagger/index.html" || path == "/swagger/ui" || path == "/swagger/ui/index.html"))
+            {
+                context.Response.StatusCode = 302;
+                context.Response.Headers["Location"] = "/swagger/ui/index";
+                return;
+            }
+            await next();
+        });
         app.UseWebApi(config);
     }
 
