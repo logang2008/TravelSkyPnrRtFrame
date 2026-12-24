@@ -48,10 +48,27 @@ public sealed class Startup
     {
         swagger.SingleApiVersion("v1", "TravelSkyPnrRt API")
             .Description("PNR 解析接口（目前支持中航信 RT）。net48 版 UI 地址为 /swagger/ui/index");
-        swagger.IncludeXmlComments(
-            System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TravelSkyPnrRt.Api.xml"));
+        var xml = FindXmlComments();
+        if (xml != null)
+            swagger.IncludeXmlComments(xml);
         swagger.OperationFilter<Swagger.PlainTextBodyFilter>();
         swagger.ResolveConflictingActions(desc => desc.First());
+    }
+
+    /// <summary>定位 XML 注释：自托管在程序目录，IIS 部署在 bin 目录；找不到时 Swagger 仍可正常出文档（只是没有注释说明）。</summary>
+    public static string? FindXmlComments()
+    {
+        var name = typeof(Startup).Assembly.GetName().Name + ".xml";
+        var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        var candidates = new[]
+        {
+            System.IO.Path.Combine(baseDir, name),
+            System.IO.Path.Combine(baseDir, "bin", name),
+            System.IO.Path.GetDirectoryName(typeof(Startup).Assembly.Location) is { Length: > 0 } asmDir
+                ? System.IO.Path.Combine(asmDir, name)
+                : null,
+        };
+        return candidates.FirstOrDefault(System.IO.File.Exists);
     }
 
     /// <summary>OWIN 自托管入口（HttpListener）。读取 App.config 的 appSettings。</summary>
