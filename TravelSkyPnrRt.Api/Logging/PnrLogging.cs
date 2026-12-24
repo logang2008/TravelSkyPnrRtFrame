@@ -44,5 +44,6 @@ public static class PnrLogging
             rollingInterval: RollingInterval.Day,
             fileSizeLimitBytes: 50 * 1024 * 1024,
             rollOnFileSizeLimit: true,
-            retainedFileCountLimit: 30);
+            retainedFileCountLimit: 30,
+            buffered: false);
 }

@@ -47,18 +47,32 @@ public sealed class Startup
     private static void ConfigureSwagger(SwaggerDocsConfig swagger)
     {
         swagger.SingleApiVersion("v1", "TravelSkyPnrRt API")
-            .Description("PNR 解析接口（目前支持中航信 RT）。net48 版 UI 地址为 /swagger/ui/index");
-        swagger.IncludeXmlComments(
-            System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "TravelSkyPnrRt.Api.xml"));
+            .Description("PNR 解析接口（目前支持中航信 RT）。UI 地址 /swagger/index（自动跳转 /swagger/ui/index）");
+        var xml = FindXmlComments();
+        if (xml != null)
+            swagger.IncludeXmlComments(xml);
         swagger.OperationFilter<Swagger.PlainTextBodyFilter>();
         swagger.ResolveConflictingActions(desc => desc.First());
     }
 
-    /// <summary>OWIN 自托管入口（HttpListener）。读取 App.config 的 appSettings。</summary>
-    public void Configuration(IAppBuilder app) => Setup(app);
+    /// <summary>定位 XML 注释：IIS 部署在 bin 目录；找不到时 Swagger 仍可正常出文档（只是没有注释说明）。</summary>
+    public static string? FindXmlComments()
+    {
+        var name = typeof(Startup).Assembly.GetName().Name + ".xml";
+        var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        var candidates = new[]
+        {
+            System.IO.Path.Combine(baseDir, name),
+            System.IO.Path.Combine(baseDir, "bin", name),
+            System.IO.Path.GetDirectoryName(typeof(Startup).Assembly.Location) is { Length: > 0 } asmDir
+                ? System.IO.Path.Combine(asmDir, name)
+                : null,
+        };
+        return candidates.FirstOrDefault(System.IO.File.Exists);
+    }
 
-    /// <summary>IIS 托管入口。web.config 的 appSettings 与 App.config 同名，读取逻辑相同。</summary>
-    public static void ConfigurationForIis(IAppBuilder app) => Setup(app);
+    /// <summary>IIS 托管入口。由 web.config 的 owin:AppStartup 指向。</summary>
+    public void Configuration(IAppBuilder app) => Setup(app);
 
     private static void Setup(IAppBuilder app)
     {
@@ -67,15 +81,27 @@ public sealed class Startup
         var parser = new TravelSkyRtParser();
         var config = CreateConfiguration(mask, parser, swagger);
 
-        // 兼容 .NET 10 版的 Swagger 地址：/swagger、/swagger/index.html 跳转到 net48 版 UI
+        // Swagger UI 入口收敛：去掉 /ui/ 层级的访问地址统一 302 到 Swashbuckle 实际页面 /swagger/ui/index
+        // （Swashbuckle.Core 5.6 的 UI 页面与静态资源都硬编码挂在 swagger/ui/ 下，无法用配置改前缀）
         app.Use(async (context, next) =>
         {
             var path = context.Request.Path.Value?.TrimEnd('/') ?? "";
-            if (swagger && (path == "/swagger" || path == "/swagger/index.html" || path == "/swagger/ui" || path == "/swagger/ui/index.html"))
+            if (swagger)
             {
-                context.Response.StatusCode = 302;
-                context.Response.Headers["Location"] = "/swagger/ui/index";
-                return;
+                // 去掉 /ui/ 的地址：/swagger、/swagger/index、/swagger/index.html → /swagger/ui/index
+                if (path == "/swagger" || path == "/swagger/index" || path == "/swagger/index.html")
+                {
+                    context.Response.StatusCode = 302;
+                    context.Response.Headers["Location"] = "/swagger/ui/index";
+                    return;
+                }
+                // 旧地址 /swagger/ui、/swagger/ui/index.html 一并归一
+                if (path == "/swagger/ui" || path == "/swagger/ui/index.html")
+                {
+                    context.Response.StatusCode = 302;
+                    context.Response.Headers["Location"] = "/swagger/ui/index";
+                    return;
+                }
             }
             await next();
         });

@@ -46,6 +46,9 @@ public class LoggingTests
                 return File.ReadAllText(files[0]);
             }
 
+            // 读取前先关闭 Serilog，释放文件句柄（否则 File.ReadAllText 会因文件被占用而报 IOException）
+            Log.CloseAndFlush();
+
             var (request, response, error) = (Read("request"), Read("response"), Read("error"));
 
             StringAssert.Contains("NI110000000000000000/P1", request);
