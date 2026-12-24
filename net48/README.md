@@ -1,0 +1,75 @@
+# TravelSkyPnrRt（net48 移植版）
+
+面向 **Windows Server 2008 R2** 的 .NET Framework 4.8 移植版。主分支的 .NET 10 版本无法在 2008 R2 上运行，本分支把解析核心与 API 全部降级到 net48，行为与主分支保持一致。
+
+## 结构
+
+| 项目 | 说明 |
+|---|---|
+| `TravelSkyPnrRt.Core` | PNR 解析核心（纯 C# 字符串处理），与 UI 无关，可被任何 net40+ 程序引用 |
+| `TravelSkyPnrRt.Api` | OWIN 自托管 Web API 2（Kestrel → Microsoft.Owin.SelfHost + HttpListener），控制台程序 |
+| `TravelSkyPnrRt.Tests` | NUnitLite 测试（解析回归 + 日志/脱敏），`mono` 或 Windows 上直接运行 |
+
+## 构建
+
+```bash
+dotnet build TravelSkyPnrRt.Api        # 需要 .NET SDK（仅用于编译，运行不需要）
+```
+
+在 Windows 上也可以用 Visual Studio / msbuild 构建。
+
+## 运行
+
+```bash
+TravelSkyPnrRt.Api.exe            # 默认监听 http://localhost:5251，见 App.config
+TravelSkyPnrRt.Api.exe http://localhost:8080
+```
+
+部署为 Windows 服务：用 NSSM 或 `sc create ... binPath=` 把 exe 注册成服务即可（程序是控制台程序，服务化由外部工具完成）。
+
+**注意**：监听非 `localhost` 的地址需要在 Windows 上执行一次：
+
+```bat
+netsh http add urlacl url=http://+:5251/ user=Everyone
+```
+
+## 接口（与主分支一致）
+
+| 接口 | 请求体 |
+|------|--------|
+| `POST /api/pnr/parse` | JSON：`{"text": "...", "source": "Auto", "referenceDate": "2026-12-22"}`（后两项可省略） |
+| `POST /api/pnr/parse/text` | `text/plain`，直接粘贴 RT 原文 |
+
+状态码：400 文本为空，413 超过 50,000 字符，422 无法识别格式，501 指定的 GDS 尚未实现。
+
+返回 JSON：`Source`、`Code`、`AirlineCodes`、`OfficeNumber`、`TicketingTimeLimit`、`IsUATP`、`Journey`、`Person`、`Price`、`FareQuotes`、`TicketNumber`、`Blocks`、`Warnings`。枚举（`PassengerType` 等）以中文输出。**调用方应检查 `Warnings`。**
+
+## 日志
+
+`logs/` 目录（`App.config` 的 `PnrLog:Directory` 可改），按天滚动，单文件 50MB，最多 30 个：
+
+| 文件 | 内容 |
+|------|------|
+| `request-日期.log` | 入参（RT 原文按多行记录） |
+| `response-日期.log` | 状态码、耗时、返回 JSON |
+| `error-日期.log` | 异常、4xx/5xx、解析告警（附原文） |
+
+`PnrLog:Mask`（默认 `true`）把 6 位以上连续数字除前 3 位外置 0。
+
+## 与主分支（.NET 10）的差异
+
+- 运行时：ASP.NET Core 最小 API → **ASP.NET Web API 2 + OWIN 自托管（HttpListener）**
+- JSON：System.Text.Json → **Newtonsoft.Json**（属性名仍为 PascalCase，枚举中文用 `[EnumMember]`）
+- 日志中间件：ASP.NET Core 中间件 → **DelegatingHandler**（自托管与内存服务器均可复用）
+- `DateOnly`/`TimeOnly` → `DateTime`（`IPnrParser.Parse` 的参考日期参数改为当天 00:00 的 `DateTime`）
+- `GeneratedRegex` → 普通 `Regex` 常量；records/switch 表达式等语言特性经 LangVersion=latest 保留
+- **Swagger 界面暂未提供**（Swashbuckle 对 Web API 2 的支持过旧）；接口文档见本 README
+
+## 测试
+
+```bash
+# Linux（CI）：需要 mono
+mono TravelSkyPnrRt.Tests.exe
+# Windows：直接运行
+TravelSkyPnrRt.Tests.exe
+```

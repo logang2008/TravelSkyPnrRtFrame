@@ -1,0 +1,67 @@
+using System;
+using System.Configuration;
+using System.Net;
+using System.Net.Http;
+using System.Web.Http;
+using System.Web.Http.Controllers;
+using System.Web.Http.Dispatcher;
+using Newtonsoft.Json.Converters;
+using Newtonsoft.Json.Serialization;
+using Owin;
+using TravelSkyPnrRt.Api.Logging;
+using TravelSkyPnrRt.Core.Models;
+using TravelSkyPnrRt.Core.Parsing;
+using TravelSkyPnrRt.Core.Parsing.TravelSky;
+
+namespace TravelSkyPnrRt.Api;
+
+/// <summary>OWIN 启动配置：路由、JSON 格式、日志中间件。</summary>
+public sealed class Startup
+{
+    public const int MaxTextLength = 50_000;
+
+    public static HttpConfiguration CreateConfiguration(bool mask, IPnrParser? parser = null)
+    {
+        var config = new HttpConfiguration();
+        config.MapHttpAttributeRoutes();
+
+        // 保持 PascalCase 属性名；枚举输出中文（EnumMember）；中文不转义
+        var json = config.Formatters.JsonFormatter.SerializerSettings;
+        json.ContractResolver = new DefaultContractResolver();
+        json.Converters.Add(new StringEnumConverter());
+
+        config.Services.Replace(typeof(IHttpControllerActivator), new ParserActivator(parser ?? new TravelSkyRtParser()));
+        config.MessageHandlers.Add(new PnrLoggingHandler(mask));
+        return config;
+    }
+
+    public void Configuration(IAppBuilder app)
+    {
+        var mask = ReadAppSetting("PnrLog:Mask", defaultValue: true);
+        var parser = new TravelSkyRtParser();
+        var config = CreateConfiguration(mask, parser);
+        app.UseWebApi(config);
+    }
+
+    public static string ReadLogDirectory() =>
+        ConfigurationManager.AppSettings["PnrLog:Directory"] ?? "logs";
+
+    public static bool ReadAppSetting(string key, bool defaultValue) =>
+        bool.TryParse(ConfigurationManager.AppSettings[key], out var value) ? value : defaultValue;
+}
+
+/// <summary>把解析器提供给控制器（简单起见不做完整 DI 容器）。</summary>
+public sealed class ParserActivator : IHttpControllerActivator
+{
+    private readonly IPnrParser _parser;
+
+    public ParserActivator(IPnrParser parser) => _parser = parser;
+
+    public System.Web.Http.Controllers.IHttpController Create(
+        HttpRequestMessage request, HttpControllerDescriptor controllerDescriptor, Type controllerType)
+    {
+        if (controllerType == typeof(PnrController))
+            return new PnrController(_parser, Startup.ReadAppSetting("Swagger:Enabled", defaultValue: true));
+        return (System.Web.Http.Controllers.IHttpController)Activator.CreateInstance(controllerType);
+    }
+}
